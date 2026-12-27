@@ -1,0 +1,28 @@
+{% extends "core/base.html" %}
+{% load educhi %}
+{% block titulo %}Pedidos{% endblock %}
+{% block h1 %}Pedidos hechos{% endblock %}
+{% block contenido %}
+<form method="get" class="fila">
+  <input class="crece" type="search" name="q" value="{{ q }}" placeholder="Buscar por cliente o número de pedido" aria-label="Buscar pedido">
+  <button class="btn sec" type="submit">Buscar</button>
+</form>
+<section class="card">
+  {% if ventas %}
+  <div class="tabla"><table class="t" style="min-width:720px">
+    <thead><tr><th>Pedido</th><th>Fecha</th><th>Cliente</th><th>Pago</th><th class="der">Total</th><th></th></tr></thead>
+    <tbody>
+    {% for v in ventas %}
+    <tr {% if v.anulada %}class="inactivo"{% endif %}>
+      <th><a href="{% url 'pedido' v.pk %}">Nº {{ v.numero_str }}</a></th>
+      <td>{{ v.fecha|date:"d/m/Y" }}</td><td>{{ v.cliente.nombre }}</td><td>{{ v.get_forma_pago_display }}</td>
+      <td class="der fuerte">{{ v.total|miles }}</td>
+      <td>{% if v.anulada %}<span class="chip alerta">Anulada</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="gris">No hay pedidos{% if q %} con esa búsqueda{% endif %}.</p>{% endif %}
+</section>
+<p class="chico gris">Valores en guaraníes, con IVA. Toque el número para ver el pedido o imprimirlo otra vez.</p>
+{% endblock %}

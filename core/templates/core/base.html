@@ -1,0 +1,33 @@
+{% load static %}<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block titulo %}Gestión Educhi{% endblock %}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{% static 'core/app.css' %}">
+</head>
+<body>
+{% if user.is_authenticated %}
+<header class="top">
+  <a class="marca" href="{% url 'inicio' %}">Gestión Educhi</a>
+  <div class="quien">
+    <span>{{ user.nombre }}<span class="rol"> · {{ user.get_perfil_display }}</span></span>
+    <form method="post" action="{% url 'salir' %}">{% csrf_token %}<button type="submit">Salir</button></form>
+  </div>
+</header>
+{% endif %}
+<main class="wrap {% block ancho %}{% endblock %}">
+{% block cabecera %}
+<div class="titulo no-imprimir">
+  <a class="btn sec volver" href="{% block volver %}{% url 'inicio' %}{% endblock %}">← {% block volver_texto %}Inicio{% endblock %}</a>
+  <h1>{% block h1 %}{% endblock %}</h1>
+</div>
+{% endblock %}
+{% for m in messages %}<div class="aviso {{ m.level_tag }} no-imprimir" role="status">{{ m }}</div>{% endfor %}
+{% block contenido %}{% endblock %}
+</main>
+<script src="{% static 'core/app.js' %}"></script>
+</body>
+</html>

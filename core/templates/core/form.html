@@ -1,0 +1,25 @@
+{% extends "core/base.html" %}
+{% block titulo %}{{ titulo }}{% endblock %}
+{% block ancho %}angosto{% endblock %}
+{% block volver %}{{ volver }}{% endblock %}{% block volver_texto %}Volver{% endblock %}
+{% block h1 %}{{ titulo }}{% endblock %}
+{% block contenido %}
+<form method="post" class="card" novalidate>
+  {% csrf_token %}
+  {% if nota %}<div class="aviso info">{{ nota }}</div>{% endif %}
+  {% for form in forms %}
+  {{ form.non_field_errors }}
+  {% for campo in form %}
+  {% if campo.widget_type == 'checkbox' %}
+  <div class="campo check">{{ campo }} <label for="{{ campo.id_for_label }}">{{ campo.label|capfirst }}</label>{{ campo.errors }}</div>
+  {% else %}
+  <div class="campo"><label for="{{ campo.id_for_label }}">{{ campo.label|capfirst }}</label>
+    {{ campo }}
+    {% if campo.help_text %}<span class="ayuda">{{ campo.help_text }}</span>{% endif %}
+    {{ campo.errors }}</div>
+  {% endif %}
+  {% endfor %}
+  {% endfor %}
+  <button class="btn grande" type="submit">Guardar</button>
+</form>
+{% endblock %}

@@ -1,0 +1,63 @@
+{% extends "core/base.html" %}
+{% load educhi %}
+{% block titulo %}Nueva venta{% endblock %}
+{% block h1 %}Nueva venta{% endblock %}
+{% block contenido %}
+<form method="post" id="carrito" data-modo="venta" data-edita-precio="{% if user.es_completo %}1{% else %}0{% endif %}" class="fila arriba" style="gap:20px">
+  {% csrf_token %}
+  <input type="hidden" name="items" id="items-json">
+  <div class="crece col" style="gap:20px">
+    <section class="card">
+      <label for="cliente">1. Cliente</label>
+      <select name="cliente" id="cliente" required>
+        <option value="">— Elija el cliente —</option>
+        {% for c in clientes %}<option value="{{ c.id }}" {% if c.id == estado.cliente %}selected{% endif %}>{{ c.nombre }}</option>{% endfor %}
+      </select>
+      <a class="chico" href="{% url 'cliente_nuevo' %}?next={% url 'venta_nueva' %}">+ El cliente es nuevo: registrarlo</a>
+    </section>
+    <section class="card">
+      <label for="buscar">2. Productos</label>
+      <input type="search" id="buscar" placeholder="Escriba el nombre o el código del producto" autocomplete="off">
+      <div class="resultados" id="resultados"></div>
+      <div id="items"></div>
+      {% if user.es_completo %}<p class="chico gris">Precios en guaraníes, con IVA incluido.</p>{% endif %}
+    </section>
+  </div>
+  <aside class="lado">
+    <section class="card">
+      <div class="rotulo">3. Forma de pago</div>
+      <div class="opciones">
+        <label><input type="radio" name="forma_pago" value="contado" {% if estado.forma_pago != 'credito' %}checked{% endif %}><span>Contado</span></label>
+        <label><input type="radio" name="forma_pago" value="credito" {% if estado.forma_pago == 'credito' %}checked{% endif %}><span>Crédito</span></label>
+      </div>
+      <div class="campo" id="caja-vence" hidden>
+        {% if user.es_completo %}
+        <label for="vence" class="gris" style="font-size:16px;font-weight:400">Vence el (30 días, se puede cambiar)</label>
+        <input type="date" name="vence" id="vence" value="{{ estado.vence }}">
+        {% else %}
+        <p class="gris">El cliente paga en 30 días.</p>
+        {% endif %}
+      </div>
+    </section>
+    <section class="card">
+      <label for="vendedor">4. Vendedor</label>
+      <select name="vendedor" id="vendedor">
+        <option value="" data-pct="0">Sin vendedor</option>
+        {% for v in vendedores %}<option value="{{ v.id }}" data-pct="{{ v.comision_pct|stringformat:'s' }}" {% if v.id == estado.vendedor %}selected{% endif %}>{{ v.nombre }}{% if user.es_completo %} (comisión {{ v.comision_pct|pct }}%){% endif %}</option>{% endfor %}
+      </select>
+      {% if user.es_completo %}<div class="fila gris" style="justify-content:space-between;font-size:16px"><span>Comisión de esta venta</span><span class="fuerte" id="t-comision" style="color:var(--tinta)">Gs. 0</span></div>{% endif %}
+    </section>
+    <section class="totales">
+      <div><span>Subtotal sin IVA</span><span id="t-subtotal">Gs. 0</span></div>
+      <div><span>IVA 10%</span><span id="t-iva">Gs. 0</span></div>
+      <div class="total"><span>TOTAL</span><span id="t-total">Gs. 0</span></div>
+    </section>
+    <div class="col" style="gap:8px">
+      <button class="btn grande" type="submit" id="guardar">Guardar e imprimir pedido</button>
+      <div class="centro fuerte" id="motivo-bloqueo" style="color:var(--alerta-osc)" aria-live="polite"></div>
+    </div>
+  </aside>
+</form>
+{{ variantes|json_script:"variantes-data" }}
+{{ estado.items|json_script:"items-iniciales" }}
+{% endblock %}

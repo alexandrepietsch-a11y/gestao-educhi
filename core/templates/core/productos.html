@@ -1,0 +1,38 @@
+{% extends "core/base.html" %}
+{% load educhi %}
+{% block titulo %}Productos y stock{% endblock %}
+{% block h1 %}{% if user.es_completo %}Productos y stock{% else %}Ver stock{% endif %}{% endblock %}
+{% block contenido %}
+<div class="fila">
+  <form method="get" class="fila crece">
+    <input class="crece" type="search" name="q" value="{{ q }}" placeholder="Buscar por nombre o código" aria-label="Buscar producto">
+    <button class="btn sec" type="submit">Buscar</button>
+  </form>
+  {% if user.es_completo %}<a class="btn" style="flex:1 1 220px" href="{% url 'producto_nuevo' %}">+ Nuevo producto</a>{% endif %}
+</div>
+<section class="card">
+  {% if variantes %}
+  <div class="tabla"><table class="t" style="min-width:{% if user.es_completo %}980{% else %}560{% endif %}px">
+    <thead><tr><th>Código</th><th>Producto</th><th>Lugar</th><th class="der">Stock</th>
+      {% if user.es_completo %}<th class="der">Costo</th>{% endif %}<th class="der">Precio con IVA</th>
+      {% if user.es_completo %}<th class="der">Mínimo</th><th class="der">Máximo</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for v in variantes %}
+    <tr {% if not v.activo or not v.producto.activo %}class="inactivo"{% endif %}>
+      <td>{{ v.codigo }}</td>
+      <th><a class="fuerte" href="{% url 'variante' v.pk %}">{{ v.producto.nombre }}</a>
+        {% if v.nombre %}<div class="chico gris" style="font-weight:400">{{ v.nombre }}</div>{% endif %}</th>
+      <td>{{ v.producto.ubicacion }}</td>
+      <td class="der">{% if v.stock > 0 %}<span class="fuerte">{{ v.stock }}</span>{% else %}<span class="chip alerta">Sin stock</span>{% endif %}</td>
+      {% if user.es_completo %}<td class="der">{% if v.costo is None %}<span class="chip info">Falta cargar</span>{% else %}{{ v.costo|miles }}{% endif %}</td>{% endif %}
+      <td class="der fuerte">{{ v.precio|miles }}</td>
+      {% if user.es_completo %}<td class="der">{{ v.precio_min|miles }}</td><td class="der">{{ v.precio_max|miles }}</td>{% endif %}
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="gris">{% if q %}No se encontró ningún producto con esa búsqueda.{% else %}Todavía no hay productos registrados.{% endif %}</p>{% endif %}
+</section>
+<p class="chico gris">Valores en guaraníes.{% if user.es_completo %} El costo es el de la última compra, con IVA. "Falta cargar" aparece cuando la entrada fue registrada sin costo.{% endif %} Toque el nombre de un producto para ver sus movimientos{% if user.es_completo %} o cambiar sus datos.
+  {% if inactivos %}<a href="{% url 'productos' %}">Ocultar los inactivos</a>{% else %}<a href="?inactivos=1">Mostrar también los inactivos</a>{% endif %}{% else %}.{% endif %}</p>
+{% endblock %}

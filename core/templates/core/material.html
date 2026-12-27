@@ -1,0 +1,40 @@
+{% extends "core/base.html" %}
+{% block titulo %}Salida de material{% endblock %}
+{% block ancho %}angosto{% endblock %}
+{% block h1 %}Salida de material{% endblock %}
+{% block contenido %}
+<form method="post" id="carrito" data-modo="material" class="col" style="gap:14px">
+  {% csrf_token %}
+  <input type="hidden" name="items" id="items-json">
+  <section class="card">
+    <label for="cliente">1. ¿Para qué cliente?</label>
+    <select name="cliente" id="cliente" required>
+      <option value="">— Elija el cliente —</option>
+      {% for c in clientes %}<option value="{{ c.id }}" {% if c.id == estado.cliente %}selected{% endif %}>{{ c.nombre }}</option>{% endfor %}
+    </select>
+  </section>
+  <section class="card">
+    <div class="rotulo">2. ¿El material se cobra?</div>
+    <div class="opciones vertical">
+      <label><input type="radio" name="modo" value="incluido" checked><span>No, está en el contrato<small>Solo baja el stock</small></span></label>
+      <label><input type="radio" name="modo" value="aparte"><span>Sí, se cobra aparte<small>Se hace como una venta, con pedido</small></span></label>
+    </div>
+  </section>
+  <div id="bloque-incluido" class="col" style="gap:14px">
+    <section class="card">
+      <label for="buscar">3. Productos que salen</label>
+      <input type="search" id="buscar" placeholder="Nombre o código" autocomplete="off">
+      <div class="resultados" id="resultados"></div>
+      <div id="items"></div>
+    </section>
+    <button class="btn grande" type="submit" id="guardar">Guardar salida</button>
+    <div id="motivo-bloqueo" hidden></div>
+  </div>
+  <div id="bloque-aparte" class="col" style="gap:14px" hidden>
+    <div class="aviso info">El material que se cobra se registra como una venta normal, con pedido e IVA.</div>
+    <a class="btn grande" id="ir-venta" data-base="{% url 'venta_nueva' %}" href="{% url 'venta_nueva' %}">Ir a Nueva venta</a>
+  </div>
+</form>
+{{ variantes|json_script:"variantes-data" }}
+{{ estado.items|json_script:"items-iniciales" }}
+{% endblock %}

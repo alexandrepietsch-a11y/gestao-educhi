@@ -1,0 +1,26 @@
+{% extends "core/base.html" %}
+{% block titulo %}Entradas sin costo{% endblock %}
+{% block h1 %}Entradas sin costo{% endblock %}
+{% block contenido %}
+{% if pendientes %}
+<p class="gris">Escriba cuánto costó cada unidad, con IVA, y toque Guardar.</p>
+{% for m in pendientes %}
+<form method="post" class="card">
+  {% csrf_token %}
+  <input type="hidden" name="movimiento" value="{{ m.id }}">
+  <div><span class="fuerte" style="font-size:19px">{{ m.variante.descripcion }}</span> <span class="gris">· {{ m.variante.codigo }}</span></div>
+  <div class="gris">Entraron <span class="fuerte">{{ m.cantidad }}</span> el {{ m.fecha|date:"d/m/Y" }} · registró {{ m.usuario.nombre }}</div>
+  <div class="fila" style="align-items:flex-end">
+    <div class="campo" style="flex:1 1 220px"><label for="prov{{ m.id }}">Proveedor</label>
+      <select name="proveedor" id="prov{{ m.id }}"><option value="">— Elija —</option>
+      {% for p in proveedores %}<option value="{{ p.id }}" {% if p.id == m.proveedor_id %}selected{% endif %}>{{ p.nombre }}</option>{% endfor %}</select></div>
+    <div class="campo" style="flex:1 1 180px"><label for="costo{{ m.id }}">Costo por unidad</label>
+      <input type="text" name="costo" id="costo{{ m.id }}" inputmode="numeric" data-gs autocomplete="off" placeholder="Gs." required></div>
+    <button class="btn" type="submit">Guardar</button>
+  </div>
+</form>
+{% endfor %}
+{% else %}
+<div class="card"><p>No hay entradas pendientes. Todos los costos están cargados.</p></div>
+{% endif %}
+{% endblock %}

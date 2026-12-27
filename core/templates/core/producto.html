@@ -1,0 +1,24 @@
+{% extends "core/base.html" %}
+{% load educhi %}
+{% block titulo %}{{ producto.nombre }}{% endblock %}
+{% block volver %}{% url 'productos' %}{% endblock %}{% block volver_texto %}Productos{% endblock %}
+{% block h1 %}{{ producto.nombre }}{% endblock %}
+{% block contenido %}
+<section class="card">
+  <p>Lugar en el depósito: <span class="fuerte">{{ producto.ubicacion|default:"sin indicar" }}</span>{% if not producto.activo %} · <span class="chip alerta">Inactivo</span>{% endif %}</p>
+  {% if user.es_completo %}<div class="fila">
+    <a class="btn sec chico" href="{% url 'producto_editar' producto.pk %}">Cambiar nombre o lugar</a>
+    <a class="btn chico" href="{% url 'variante_nueva' producto.pk %}">+ Agregar otra presentación</a>
+  </div>{% endif %}
+</section>
+<section class="card">
+  <h2>Presentaciones</h2>
+  <div class="tabla"><table class="t" style="min-width:520px">
+    <thead><tr><th>Código</th><th>Presentación</th><th class="der">Stock</th><th class="der">Precio con IVA</th></tr></thead>
+    <tbody>{% for v in variantes %}
+    <tr {% if not v.activo %}class="inactivo"{% endif %}><td>{{ v.codigo }}</td><th><a href="{% url 'variante' v.pk %}">{{ v.nombre|default:"Única" }}</a></th>
+      <td class="der fuerte">{{ v.stock }}</td><td class="der">{{ v.precio|miles }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+{% endblock %}

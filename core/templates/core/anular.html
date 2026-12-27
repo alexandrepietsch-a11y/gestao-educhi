@@ -1,0 +1,15 @@
+{% extends "core/base.html" %}
+{% load educhi %}
+{% block ancho %}angosto{% endblock %}
+{% block volver %}{% url 'pedido' venta.pk %}{% endblock %}{% block volver_texto %}Volver{% endblock %}
+{% block h1 %}Anular pedido Nº {{ venta.numero_str }}{% endblock %}
+{% block contenido %}
+<form method="post" class="card">
+  {% csrf_token %}
+  <p>Cliente: <span class="fuerte">{{ venta.cliente.nombre }}</span> · Total: <span class="fuerte">{{ venta.total|gs }}</span></p>
+  <div class="aviso info">Al anular, los productos vuelven al stock y la cuenta a cobrar se borra. La venta queda registrada como anulada.</div>
+  <div class="campo"><label for="motivo">¿Por qué se anula?</label>
+    <input type="text" name="motivo" id="motivo" maxlength="200" required></div>
+  <button class="btn grande peligro" type="submit">Anular la venta</button>
+</form>
+{% endblock %}

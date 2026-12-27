@@ -1,0 +1,25 @@
+{% extends "core/base.html" %}
+{% load educhi %}
+{% block titulo %}{{ persona.nombre }}{% endblock %}
+{% block volver %}{{ volver }}{% endblock %}{% block volver_texto %}Volver{% endblock %}
+{% block h1 %}{{ persona.nombre }}{% endblock %}
+{% block contenido %}
+<section class="card">
+  <p>Teléfono: <span class="fuerte">{{ persona.telefono|default:"sin indicar" }}</span></p>
+  <p>Dirección: <span class="fuerte">{{ persona.direccion|default:"sin indicar" }}</span></p>
+  <div><a class="btn sec chico" href="{{ editar }}">Cambiar datos</a></div>
+</section>
+<section class="card">
+  <h2>{{ titulo_historial }}</h2>
+  {% if anios %}
+  <div class="tabla"><table class="t">
+    <thead><tr><th>Período</th><th class="der">{{ unidad|capfirst }}</th><th class="der">Total</th></tr></thead>
+    <tbody>{% for a in anios %}
+    <tr class="total"><th>Año {{ a.anio }}</th><td class="der">{{ a.n }}</td><td class="der">{{ a.total|gs }}</td></tr>
+    {% for m in a.meses %}<tr><td>{{ m.mes|date:"F"|capfirst }}</td><td class="der">{{ m.n }}</td><td class="der">{{ m.total|gs }}</td></tr>{% endfor %}
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="gris">Todavía no hay nada registrado.</p>{% endif %}
+</section>
+<p class="chico gris">{{ nota }}</p>
+{% endblock %}

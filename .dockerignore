@@ -1,0 +1,6 @@
+.git
+data
+backups
+staticfiles
+.env
+__pycache__

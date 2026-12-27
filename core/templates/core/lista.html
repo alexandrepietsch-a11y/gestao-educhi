@@ -1,0 +1,23 @@
+{% extends "core/base.html" %}
+{% block titulo %}{{ titulo }}{% endblock %}
+{% block h1 %}{{ titulo }}{% endblock %}
+{% block contenido %}
+<div class="fila">
+  {% if not sin_buscar %}<form method="get" class="fila crece">
+    <input class="crece" type="search" name="q" value="{{ q }}" placeholder="Buscar por nombre" aria-label="Buscar">
+    <button class="btn sec" type="submit">Buscar</button>
+  </form>{% endif %}
+  <a class="btn" style="flex:1 1 220px" href="{{ nuevo }}">+ Nuevo</a>
+</div>
+<section class="card">
+  {% if filas %}
+  <div class="tabla"><table class="t">
+    <thead><tr>{% for c in columnas %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for f in filas %}
+    <tr {% if f.inactivo %}class="inactivo"{% endif %}>{% for c in f.celdas %}{% if forloop.first %}<th><a href="{{ f.url }}">{{ c }}</a>{% if f.inactivo %} <span class="chip alerta">Inactivo</span>{% endif %}</th>{% else %}<td>{{ c }}</td>{% endif %}{% endfor %}</tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="gris">{% if q %}No se encontró nada con esa búsqueda.{% else %}Todavía no hay nada registrado. Toque "+ Nuevo".{% endif %}</p>{% endif %}
+</section>
+{% if nota %}<p class="chico gris">{{ nota }}</p>{% endif %}
+{% endblock %}

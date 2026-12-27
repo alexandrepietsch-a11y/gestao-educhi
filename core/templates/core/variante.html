@@ -1,0 +1,37 @@
+{% extends "core/base.html" %}
+{% load educhi %}
+{% block titulo %}{{ variante.descripcion }}{% endblock %}
+{% block volver %}{% url 'productos' %}{% endblock %}{% block volver_texto %}Productos{% endblock %}
+{% block h1 %}{{ variante.descripcion }}{% endblock %}
+{% block contenido %}
+<section class="stats">
+  <div class="stat {% if variante.stock <= 0 %}alerta{% endif %}"><div class="l">Stock ahora</div><div class="n">{{ variante.stock }}</div>
+    <div class="s">Código {{ variante.codigo }}{% if variante.producto.ubicacion %} · Lugar {{ variante.producto.ubicacion }}{% endif %}</div></div>
+  <div class="stat"><div class="l">Precio de venta (con IVA)</div><div class="n">{{ variante.precio|gs }}</div>
+    {% if user.es_completo %}<div class="s">Mínimo {{ variante.precio_min|gs }} · Máximo {{ variante.precio_max|gs }}</div>{% endif %}</div>
+  {% if user.es_completo %}
+  <div class="stat"><div class="l">Costo de la última compra (con IVA)</div>
+    <div class="n">{% if variante.costo is None %}Falta cargar{% else %}{{ variante.costo|gs }}{% endif %}</div></div>
+  {% endif %}
+</section>
+{% if user.es_completo %}
+<div class="fila">
+  <a class="btn sec chico" href="{% url 'variante_editar' variante.pk %}">Cambiar código o precios</a>
+  <a class="btn sec chico" href="{% url 'variante_ajustar' variante.pk %}">Ajustar stock después de contar</a>
+  <a class="btn sec chico" href="{% url 'producto' variante.producto_id %}">Ver todas las presentaciones</a>
+</div>
+{% endif %}
+<section class="card">
+  <h2>Movimientos</h2>
+  {% if movimientos %}
+  <div class="tabla"><table class="t" style="min-width:640px">
+    <thead><tr><th>Fecha</th><th>Movimiento</th><th>Detalle</th><th class="der">Cantidad</th><th class="der">Stock después</th><th>Quién</th></tr></thead>
+    <tbody>{% for m in movimientos %}
+    <tr><td class="nowrap">{{ m.fecha|date:"d/m/Y H:i" }}</td><td>{{ m.get_tipo_display }}</td>
+      <td>{% if m.venta_id %}<a href="{% url 'pedido' m.venta_id %}">{{ m.detalle }}</a>{% else %}{{ m.detalle }}{% endif %}</td>
+      <td class="der fuerte">{% if m.cantidad > 0 %}+{% endif %}{{ m.cantidad }}</td><td class="der">{{ m.stock_despues }}</td><td>{{ m.usuario.nombre }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="gris">Todavía no hay movimientos.</p>{% endif %}
+</section>
+{% endblock %}

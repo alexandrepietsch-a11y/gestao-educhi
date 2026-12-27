@@ -1,0 +1,79 @@
+{% extends "core/base.html" %}
+{% load educhi %}
+{% block titulo %}Pedido Nº {{ venta.numero_str }}{% endblock %}
+{% block ancho %}angosto-pedido{% endblock %}
+{% block cabecera %}{% endblock %}
+{% block contenido %}
+{% if nueva %}
+<div class="aviso success no-imprimir">
+  <h1 style="font-size:28px">Venta guardada. Pedido Nº {{ venta.numero_str }}</h1>
+  <p style="margin-top:6px;font-weight:400">El stock ya fue descontado{% if venta.forma_pago == 'credito' %} y la cuenta a cobrar fue creada{% endif %}.</p>
+</div>
+{% endif %}
+<div class="fila no-imprimir">
+  {% if not venta.anulada %}<button class="btn grande" style="flex:2 1 280px;width:auto;min-height:68px" type="button" id="imprimir">Imprimir las 3 copias</button>{% endif %}
+  <a class="btn sec" style="flex:1 1 180px;min-height:68px" href="{% url 'venta_nueva' %}">Otra venta</a>
+  <a class="btn sec" style="flex:1 1 180px;min-height:68px" href="{% url 'inicio' %}">← Inicio</a>
+</div>
+{% if not venta.anulada %}
+<div class="fila chico gris no-imprimir"><span>Salen 3 hojas iguales, cada una con su nombre:</span>
+  <span class="chip" style="background:#fff;border:1px solid var(--borde);color:var(--tinta)">Cliente</span>
+  <span class="chip" style="background:#fff;border:1px solid var(--borde);color:var(--tinta)">Firmada por el cliente</span>
+  <span class="chip" style="background:#fff;border:1px solid var(--borde);color:var(--tinta)">Oficina</span>
+</div>
+{% endif %}
+{% logo_url as logo %}
+{% for copia in copias %}
+<article class="hoja {% if not forloop.first %}solo-imprimir{% endif %}">
+  <div class="cab">
+    <div class="empresa">
+      <div class="logo">{% if logo %}<img src="{{ logo }}" alt="Logo Educhi">{% else %}Logo Educhi{% endif %}</div>
+      <div>Educhi E.A.S.</div>
+    </div>
+    <div class="der">
+      <div class="numero">PEDIDO Nº {{ venta.numero_str }}</div>
+      <div style="margin-top:4px">Fecha: {{ venta.fecha|date:"d/m/Y" }}</div>
+      <div class="copia-nombre">COPIA: {{ copia }}</div>
+    </div>
+  </div>
+  {% if venta.anulada %}<div class="sello">ANULADO</div>{% endif %}
+  <div class="datos">
+    <div><span class="fuerte">Cliente:</span> {{ venta.cliente.nombre }}</div>
+    <div><span class="fuerte">Teléfono:</span> {{ venta.cliente.telefono }}</div>
+    <div><span class="fuerte">Dirección:</span> {{ venta.cliente.direccion }}</div>
+  </div>
+  <div class="tabla"><table class="t" style="min-width:520px">
+    <thead><tr><th style="width:16%">Código</th><th>Producto</th><th class="der" style="width:10%">Cant.</th><th class="der" style="width:18%">Precio unit.</th><th class="der" style="width:18%">Importe</th></tr></thead>
+    <tbody>
+    {% for i in items %}
+    <tr><td>{{ i.codigo }}</td><td>{{ i.descripcion }}</td><td class="der">{{ i.cantidad }}</td><td class="der">{{ i.precio|miles }}</td><td class="der">{{ i.importe|miles }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <div class="pie">
+    <div class="col" style="gap:4px">
+      <div><span class="fuerte">Forma de pago:</span> {{ venta.get_forma_pago_display }}</div>
+      {% if venta.vence %}<div><span class="fuerte">Vence el:</span> {{ venta.vence|date:"d/m/Y" }}</div>{% endif %}
+      {% if venta.vendedor %}<div><span class="fuerte">Vendedor:</span> {{ venta.vendedor.nombre }}</div>{% endif %}
+      <div class="chico gris" style="margin-top:6px">Precios en guaraníes, con IVA incluido.</div>
+    </div>
+    <div class="sumas">
+      <div><span>Subtotal sin IVA</span><span>{{ venta.subtotal|gs }}</span></div>
+      <div><span>IVA 10%</span><span>{{ venta.iva|gs }}</span></div>
+      <div class="total"><span>TOTAL</span><span>{{ venta.total|gs }}</span></div>
+    </div>
+  </div>
+  <div class="firmas"><div>Firma del cliente</div><div>Aclaración y fecha de recibido</div></div>
+</article>
+{% endfor %}
+<section class="card no-imprimir">
+  <p class="gris">Registrado por {{ venta.usuario.nombre }} el {{ venta.fecha|date:"d/m/Y H:i" }}.</p>
+  {% if venta.anulada %}
+  <p class="fuerte" style="color:var(--alerta-osc)">Anulado por {{ venta.anulada_por.nombre }} el {{ venta.anulada_el|date:"d/m/Y H:i" }}. Motivo: {{ venta.anulada_motivo }}</p>
+  {% elif user.es_completo %}
+  <p>Comisión del vendedor: <span class="fuerte">{{ venta.comision|gs }}</span>{% if venta.vendedor %} ({{ venta.comision_pct|pct }}%){% endif %}.
+    {% if ganancia is not None %}Ganancia de esta venta: <span class="fuerte">{{ ganancia|gs }}</span>.{% else %}Ganancia: falta cargar el costo de algún producto.{% endif %}</p>
+  <div><a class="btn peligro chico" href="{% url 'venta_anular' venta.pk %}">Anular esta venta</a></div>
+  {% endif %}
+</section>
+{% endblock %}

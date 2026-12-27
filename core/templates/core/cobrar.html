@@ -1,0 +1,42 @@
+{% extends "core/base.html" %}
+{% load educhi %}
+{% block titulo %}Cuentas a cobrar{% endblock %}
+{% block h1 %}Cuentas a cobrar{% endblock %}
+{% block contenido %}
+<section class="stats">
+  <div class="stat {% if vencido %}alerta{% endif %}"><div class="l">Vencido</div><div class="n">{{ vencido|gs }}</div></div>
+  <div class="stat"><div class="l">Por vencer</div><div class="n">{{ por_vencer|gs }}</div></div>
+  <div class="stat"><div class="l">Cobrado en {{ hoy|date:"F" }}</div><div class="n">{{ cobrado_mes|gs }}</div></div>
+</section>
+<nav class="pills">
+  <a class="pill {% if ver == 'abiertas' %}activa{% endif %}" href="?ver=abiertas">Sin cobrar</a>
+  <a class="pill {% if ver == 'vencidas' %}activa{% endif %}" href="?ver=vencidas">Solo vencidas</a>
+  <a class="pill {% if ver == 'cobradas' %}activa{% endif %}" href="?ver=cobradas">Cobradas</a>
+  <a class="pill {% if ver == 'clientes' %}activa{% endif %}" href="?ver=clientes">Por cliente</a>
+</nav>
+<section class="card">
+{% if ver == 'clientes' %}
+  {% if clientes %}
+  <div class="tabla"><table class="t">
+    <thead><tr><th>Cliente</th><th class="der">Cuentas sin cobrar</th><th class="der">Vencido</th><th class="der">Total sin cobrar</th></tr></thead>
+    <tbody>{% for c in clientes %}
+    <tr><th>{{ c.cliente__nombre }}</th><td class="der">{{ c.n }}</td><td class="der">{{ c.vencido|default:0|miles }}</td><td class="der fuerte">{{ c.total|miles }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="gris">Ningún cliente debe nada.</p>{% endif %}
+{% elif cuentas %}
+  <div class="tabla"><table class="t" style="min-width:820px">
+    <thead><tr><th>Cliente</th><th>Origen</th><th>Vence</th><th class="der">Importe</th><th>Estado</th><th></th></tr></thead>
+    <tbody>{% for c in cuentas %}
+    <tr><th>{{ c.cliente.nombre }}</th>
+      <td>{% if c.venta_id %}<a href="{% url 'pedido' c.venta_id %}">{{ c.concepto }}</a>{% else %}{{ c.concepto }}{% endif %}</td>
+      <td>{{ c.vence|date:"d/m/Y" }}</td><td class="der fuerte">{{ c.importe|miles }}</td>
+      <td>{% if c.cobrada_el %}<span class="chip ok">Cobrada el {{ c.cobrada_el|date:"d/m/Y" }}</span>{% elif c.vencida %}<span class="chip alerta">Vencida</span>{% else %}<span class="chip info">Por vencer</span>{% endif %}</td>
+      <td class="der">{% if c.cobrada_el %}<form method="post" action="{% url 'cobrar_deshacer' c.pk %}">{% csrf_token %}<button class="quitar" type="submit">Deshacer cobro</button></form>
+        {% else %}<a class="btn chico" href="{% url 'cobrar_cuenta' c.pk %}">Cobrar</a>{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+{% else %}<p class="gris">No hay cuentas en esta lista.</p>{% endif %}
+</section>
+<p class="chico gris">Valores en guaraníes, con IVA. Al tocar "Cobrar" el sistema pide la fecha del cobro y marca la cuenta como cobrada por el importe total.</p>
+{% endblock %}

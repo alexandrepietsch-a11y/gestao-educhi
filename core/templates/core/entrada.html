@@ -1,0 +1,37 @@
+{% extends "core/base.html" %}
+{% block titulo %}Entrada de mercadería{% endblock %}
+{% block ancho %}angosto{% endblock %}
+{% block h1 %}Entrada de mercadería{% endblock %}
+{% block contenido %}
+<form method="post" id="entrada" class="col" style="gap:14px">
+  {% csrf_token %}
+  <input type="hidden" name="variante" id="variante">
+  <input type="hidden" name="cantidad" id="cantidad">
+  <section class="card">
+    <label for="proveedor">1. Proveedor</label>
+    <select name="proveedor" id="proveedor">
+      <option value="">No sé / lo carga la administración</option>
+      {% for p in proveedores %}<option value="{{ p.id }}">{{ p.nombre }}</option>{% endfor %}
+    </select>
+  </section>
+  <section class="card">
+    <label for="buscar">2. Producto</label>
+    <input type="search" id="buscar" placeholder="Nombre o código" autocomplete="off">
+    <div class="resultados" id="resultados"></div>
+    <div id="producto-info" class="gris"></div>
+  </section>
+  <section class="card" id="bloque-cantidad" hidden>
+    <div class="rotulo">3. Cantidad que entra</div>
+    <div id="caja-cantidad" style="display:flex;justify-content:center"></div>
+    <div class="centro gris">El stock va a quedar en <span class="fuerte" id="queda" style="color:var(--tinta)"></span></div>
+    {% if user.es_completo %}
+    <div class="campo"><label for="costo">4. Costo de cada unidad (con IVA)</label>
+      <input type="text" name="costo" id="costo" inputmode="numeric" data-gs autocomplete="off" placeholder="Gs.">
+      <span class="ayuda">Si todavía no lo sabe, déjelo vacío y cárguelo después.</span></div>
+    {% endif %}
+  </section>
+  {% if not user.es_completo %}<div class="aviso info">El costo de esta compra lo carga después la administración.</div>{% endif %}
+  <button class="btn grande" type="submit" id="guardar">Guardar entrada</button>
+</form>
+{{ variantes|json_script:"variantes-data" }}
+{% endblock %}
