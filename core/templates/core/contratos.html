@@ -1,0 +1,32 @@
+{% extends "core/base.html" %}
+{% load educhi %}
+{% block titulo %}Contratos de servicio{% endblock %}
+{% block h1 %}Contratos de servicio{% endblock %}
+{% block contenido %}
+<section class="stats">
+  <div class="stat"><div class="l">Contratos activos</div><div class="n">{{ cantidad }}</div></div>
+  <div class="stat"><div class="l">Total por mes, sin IVA</div><div class="n">{{ mensual|gs }}</div></div>
+</section>
+<div class="fila">
+  <form method="get" class="fila crece">
+    <input class="crece" type="search" name="q" value="{{ q }}" placeholder="Buscar por cliente o servicio" aria-label="Buscar contrato">
+    <button class="btn sec" type="submit">Buscar</button>
+  </form>
+  <a class="btn" style="flex:1 1 200px" href="{% url 'contrato_nuevo' %}">+ Nuevo contrato</a>
+  <a class="btn sec" style="flex:1 1 200px" href="{% url 'reajuste' %}">Reajuste anual</a>
+</div>
+<section class="card">
+  {% if contratos %}
+  <div class="tabla"><table class="t" style="min-width:820px">
+    <thead><tr><th>Cliente</th><th>Servicio</th><th class="der">Valor mensual</th><th class="der">Con IVA</th><th class="der">Vence el día</th><th></th></tr></thead>
+    <tbody>{% for c in contratos %}
+    <tr {% if not c.activo %}class="inactivo"{% endif %}><th><a href="{% url 'contrato' c.pk %}">{{ c.cliente.nombre }}</a></th><td>{{ c.descripcion }}</td>
+      <td class="der">{{ c.valor|miles }}</td><td class="der fuerte">{{ c.total|miles }}</td><td class="der">{{ c.dia_vencimiento }}</td>
+      <td>{% if not c.activo %}<span class="chip alerta">Terminado</span>{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="gris">{% if q %}No se encontró ningún contrato con esa búsqueda.{% else %}Todavía no hay contratos registrados.{% endif %}</p>{% endif %}
+</section>
+<p class="chico gris">Cada mes el sistema crea sola la cuenta a cobrar de cada contrato activo, con el 10% de IVA. El servicio de un mes vence el día indicado del mes siguiente.
+  {% if todos %}<a href="{% url 'contratos' %}">Ocultar los terminados</a>{% else %}<a href="?todos=1">Mostrar también los terminados</a>{% endif %}</p>
+{% endblock %}

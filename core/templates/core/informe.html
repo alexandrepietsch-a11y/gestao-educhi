@@ -1,0 +1,23 @@
+{% extends "core/base.html" %}
+{% block titulo %}{{ titulo }}{% endblock %}
+{% block volver %}{% url 'informes' %}{% endblock %}{% block volver_texto %}Informes{% endblock %}
+{% block h1 %}{{ titulo }}{% endblock %}
+{% block contenido %}
+{% if per %}{% include "core/_periodo.html" %}{% endif %}
+{% for tabla in tablas %}
+<section class="card">
+  {% if tabla.titulo %}<h2>{{ tabla.titulo }}</h2>{% endif %}
+  {% if tabla.filas %}
+  <div class="tabla"><table class="t">
+    <thead><tr>{% for c in tabla.columnas %}<th {% if not forloop.first %}class="der"{% endif %}>{{ c }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for fila in tabla.filas %}<tr>{% for c in fila %}{% if forloop.first %}<th>{{ c }}</th>{% else %}<td class="der">{{ c }}</td>{% endif %}{% endfor %}</tr>{% endfor %}
+    {% if tabla.total %}<tr class="total">{% for c in tabla.total %}{% if forloop.first %}<th>{{ c }}</th>{% else %}<td class="der">{{ c }}</td>{% endif %}{% endfor %}</tr>{% endif %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="gris">No hay nada registrado en este período.</p>{% endif %}
+  {% if tabla.nota %}<p class="chico gris">{{ tabla.nota }}</p>{% endif %}
+</section>
+{% endfor %}
+<p class="chico gris no-imprimir">Valores en guaraníes. Para imprimir este informe use la opción Imprimir del navegador.</p>
+{% endblock %}

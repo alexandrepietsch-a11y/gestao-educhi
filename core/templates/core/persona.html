@@ -2,11 +2,10 @@
 {% load educhi %}
 {% block titulo %}{{ persona.nombre }}{% endblock %}
 {% block volver %}{{ volver }}{% endblock %}{% block volver_texto %}Volver{% endblock %}
-{% block h1 %}{{ persona.nombre }}{% endblock %}
+{% block h1 %}{{ persona.nombre }}{% if not persona.activo %} <span class="chip alerta">Inactivo</span>{% endif %}{% endblock %}
 {% block contenido %}
 <section class="card">
-  <p>Teléfono: <span class="fuerte">{{ persona.telefono|default:"sin indicar" }}</span></p>
-  <p>Dirección: <span class="fuerte">{{ persona.direccion|default:"sin indicar" }}</span></p>
+  {% for rotulo, valor in datos %}<p>{{ rotulo }}: <span class="fuerte">{{ valor|default:"sin indicar" }}</span></p>{% endfor %}
   <div><a class="btn sec chico" href="{{ editar }}">Cambiar datos</a></div>
 </section>
 <section class="card">

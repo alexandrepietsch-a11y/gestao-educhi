@@ -20,6 +20,7 @@
   {% endif %}
   {% endfor %}
   {% endfor %}
+  {% if casilla %}<div class="campo check"><input type="checkbox" name="{{ casilla.0 }}" id="id_{{ casilla.0 }}"> <label for="id_{{ casilla.0 }}">{{ casilla.1 }}</label></div>{% endif %}
   <button class="btn grande" type="submit">Guardar</button>
 </form>
 {% endblock %}

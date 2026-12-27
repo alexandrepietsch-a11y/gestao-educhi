@@ -1,0 +1,40 @@
+{% extends "core/base.html" %}
+{% load educhi %}
+{% block titulo %}Contrato de {{ contrato.cliente.nombre }}{% endblock %}
+{% block volver %}{% url 'contratos' %}{% endblock %}{% block volver_texto %}Contratos{% endblock %}
+{% block h1 %}{{ contrato.cliente.nombre }}{% endblock %}
+{% block contenido %}
+<section class="card">
+  <p>Servicio: <span class="fuerte">{{ contrato.descripcion }}</span>{% if not contrato.activo %} · <span class="chip alerta">Terminado el {{ contrato.terminado_el|date:"d/m/Y" }}</span>{% endif %}</p>
+  <p>Valor mensual: <span class="fuerte">{{ contrato.valor|gs }}</span> + IVA = <span class="fuerte">{{ contrato.total|gs }}</span></p>
+  <p>Vence el día <span class="fuerte">{{ contrato.dia_vencimiento }}</span> del mes siguiente · se cobra desde {{ contrato.inicio|date:"F \d\e Y" }}</p>
+  {% if contrato.activo %}
+  <div class="fila">
+    <a class="btn sec chico" href="{% url 'contrato_editar' contrato.pk %}">Cambiar datos o valor</a>
+    <form method="post" data-confirmar="¿Seguro que quiere terminar este contrato? Deja de generar cobros.">{% csrf_token %}<button class="btn peligro chico" type="submit">Terminar contrato</button></form>
+  </div>
+  <p class="chico gris">Al terminar el contrato deja de generar cobros. Las cuentas ya creadas quedan.</p>
+  {% endif %}
+</section>
+<section class="card">
+  <h2>Mensualidades</h2>
+  {% if cuentas %}
+  <div class="tabla"><table class="t">
+    <thead><tr><th>Mes</th><th>Vence</th><th class="der">Importe</th><th>Estado</th></tr></thead>
+    <tbody>{% for c in cuentas %}
+    <tr><th>{{ c.periodo|date:"F Y"|capfirst }}</th><td>{{ c.vence|date:"d/m/Y" }}</td><td class="der fuerte">{{ c.importe|miles }}</td>
+      <td>{% if c.cobrada_el %}<span class="chip ok">Cobrada el {{ c.cobrada_el|date:"d/m/Y" }}</span>{% elif c.vencida %}<span class="chip alerta">Vencida</span>{% else %}<span class="chip info">Por vencer</span>{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="gris">Todavía no se generó ninguna mensualidad.</p>{% endif %}
+</section>
+{% if reajustes %}
+<section class="card">
+  <h2>Reajustes</h2>
+  <div class="tabla"><table class="t">
+    <thead><tr><th>Fecha</th><th class="der">Porcentaje</th><th class="der">Antes</th><th class="der">Después</th></tr></thead>
+    <tbody>{% for r in reajustes %}<tr><td>{{ r.fecha|date:"d/m/Y" }}</td><td class="der">{{ r.pct|pct }} %</td><td class="der">{{ r.valor_antes|miles }}</td><td class="der fuerte">{{ r.valor_despues|miles }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+{% endblock %}

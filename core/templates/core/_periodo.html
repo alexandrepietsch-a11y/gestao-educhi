@@ -1,0 +1,5 @@
+<form method="get" class="fila no-imprimir">
+  {% if per.con_mes %}<select name="mes" aria-label="Mes" style="flex:1 1 180px;width:auto">{% for n, nombre in per.meses %}<option value="{{ n }}" {% if n == per.mes %}selected{% endif %}>{{ nombre }}</option>{% endfor %}</select>{% endif %}
+  <select name="anio" aria-label="Año" style="flex:1 1 140px;width:auto">{% for a in per.anios %}<option value="{{ a }}" {% if a == per.anio %}selected{% endif %}>{{ a }}</option>{% endfor %}</select>
+  <button class="btn sec" type="submit">Ver</button>
+</form>

@@ -1,0 +1,11 @@
+{% extends "core/base.html" %}
+{% block titulo %}Informes{% endblock %}
+{% block h1 %}Informes{% endblock %}
+{% block contenido %}
+<div class="tiles">
+  {% for clave, nombre, detalle in informes %}
+  <a class="tile" href="{% url 'informe_'|add:clave %}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-8"></path></svg><span>{{ nombre }}<small>{{ detalle }}</small></span></a>
+  {% endfor %}
+  <a class="tile" href="{% url 'comisiones' %}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19L19 5"></path><circle cx="7" cy="7" r="2.5"></circle><circle cx="17" cy="17" r="2.5"></circle></svg><span>Comisiones<small>Por vendedor y por mes</small></span></a>
+</div>
+{% endblock %}

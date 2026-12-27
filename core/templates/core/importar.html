@@ -1,0 +1,32 @@
+{% extends "core/base.html" %}
+{% block titulo %}Cargar desde planilla{% endblock %}
+{% block ancho %}angosto{% endblock %}
+{% block h1 %}Cargar desde planilla{% endblock %}
+{% block contenido %}
+{% if errores %}
+<div class="aviso error"><p>No se guardó nada. Corrija la planilla y vuelva a subirla:</p>
+  <ul style="margin:8px 0 0;padding-left:20px;font-weight:400">{% for e in errores|slice:":40" %}<li>{{ e }}</li>{% endfor %}</ul>
+  {% if errores|length > 40 %}<p style="margin-top:8px">Y {{ errores|length|add:"-40" }} errores más.</p>{% endif %}</div>
+{% elif resultado %}
+<div class="aviso success">Planilla cargada: {{ resultado.nuevos }} {% if tipo == 'productos' %}producto{{ resultado.nuevos|pluralize }} nuevo{{ resultado.nuevos|pluralize }}{% else %}contrato{{ resultado.nuevos|pluralize }} nuevo{{ resultado.nuevos|pluralize }}{% endif %}.
+  {% if resultado.clientes_nuevos %}Se registraron {{ resultado.clientes_nuevos }} cliente{{ resultado.clientes_nuevos|pluralize }} nuevo{{ resultado.clientes_nuevos|pluralize }}.{% endif %}
+  {% if resultado.ya_estaban %}{{ resultado.ya_estaban }} fila{{ resultado.ya_estaban|pluralize }} ya estaba{{ resultado.ya_estaban|pluralize:"n" }} en el sistema y no se tocó{{ resultado.ya_estaban|pluralize:"aron" }}.{% endif %}</div>
+{% endif %}
+<div class="aviso info">Sirve para cargar muchos productos o contratos de una vez. Baje la planilla modelo, llénela en Excel sin cambiar los títulos de la primera fila, y súbala acá. Si una fila tiene un error, el sistema avisa y no guarda nada.</div>
+<form method="post" enctype="multipart/form-data" class="card">
+  {% csrf_token %}<input type="hidden" name="tipo" value="productos">
+  <h2>Productos</h2>
+  <p class="gris">Una fila por presentación. Los precios y el costo van con IVA. Si el código ya existe en el sistema, esa fila se salta.</p>
+  <div><a class="btn sec chico" href="{% url 'importar_modelo' 'productos' %}">Bajar planilla modelo de productos</a></div>
+  <div class="campo"><label for="archivo-productos">Planilla llena (.xlsx o .csv)</label><input type="file" name="archivo" id="archivo-productos" accept=".xlsx,.csv" required></div>
+  <button class="btn" type="submit">Cargar productos</button>
+</form>
+<form method="post" enctype="multipart/form-data" class="card">
+  {% csrf_token %}<input type="hidden" name="tipo" value="contratos">
+  <h2>Contratos de servicio</h2>
+  <p class="gris">Una fila por contrato. El valor mensual va sin IVA. Si el cliente no existe, se registra solo. Los contratos empiezan a cobrarse desde este mes.</p>
+  <div><a class="btn sec chico" href="{% url 'importar_modelo' 'contratos' %}">Bajar planilla modelo de contratos</a></div>
+  <div class="campo"><label for="archivo-contratos">Planilla llena (.xlsx o .csv)</label><input type="file" name="archivo" id="archivo-contratos" accept=".xlsx,.csv" required></div>
+  <button class="btn" type="submit">Cargar contratos</button>
+</form>
+{% endblock %}

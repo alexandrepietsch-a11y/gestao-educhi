@@ -13,6 +13,8 @@
     <div class="s">{{ pedidos_hoy }} pedido{{ pedidos_hoy|pluralize }} · <a href="{% url 'ventas' %}">Ver pedidos</a></div></div>
   <div class="stat {% if vencidas %}alerta{% endif %}"><div class="l">Cuentas vencidas por cobrar</div><div class="n">{{ vencido|gs }}</div>
     <div class="s">{{ vencidas }} cuenta{{ vencidas|pluralize }} · <a class="fuerte" href="{% url 'cobrar' %}?ver=vencidas">Ver</a></div></div>
+  <div class="stat"><div class="l">A pagar hasta dentro de 7 días</div><div class="n">{{ a_pagar|gs }}</div>
+    <div class="s">{{ cuentas_pagar }} cuenta{{ cuentas_pagar|pluralize }} · <a class="fuerte" href="{% url 'pagar' %}">Ver</a></div></div>
   <div class="stat"><div class="l">Entradas sin costo</div><div class="n">{{ sin_costo }}</div>
     <div class="s">{% if sin_costo %}<a class="fuerte" href="{% url 'entradas_sin_costo' %}">Cargar los costos</a>{% else %}Todo cargado{% endif %}</div></div>
 </section>
@@ -39,6 +41,7 @@
     <a class="tile" href="{% url 'proveedores' %}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20V10l6 4v-4l6 4V5h6v15z"></path></svg>Proveedores</a>
     <a class="tile" href="{% url 'ventas' %}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"></path><path d="M9 12h7M9 16h7"></path></svg>Pedidos hechos</a>
     <a class="tile" href="{% url 'vendedores' %}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 20c0-4 3-6 7-6s7 2 7 6"></path></svg>Vendedores</a>
+    <a class="tile" href="{% url 'importar' %}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 10h16M10 4v16"></path></svg>Cargar desde planilla</a>
     {% if user.es_admin %}<a class="tile" href="{% url 'usuarios' %}"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 018 0v3"></path></svg>Usuarios y contraseñas</a>{% endif %}
   </div>
 </section>
@@ -46,11 +49,11 @@
   <h2>Dinero</h2>
   <div class="tiles">
     <a class="tile" href="{% url 'cobrar' %}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v10M8 13l4 4 4-4"></path></svg>Cuentas a cobrar</a>
-    <div class="tile off"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"></path><path d="M9 12h7M9 16h7"></path></svg><span>Contratos de servicio<small>Próximamente</small></span></div>
-    <div class="tile off"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 17V7M8 11l4-4 4 4"></path></svg><span>Cuentas a pagar<small>Próximamente</small></span></div>
-    <div class="tile off"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19L19 5"></path><circle cx="7" cy="7" r="2.5"></circle><circle cx="17" cy="17" r="2.5"></circle></svg><span>Comisiones<small>Próximamente</small></span></div>
-    <div class="tile off"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 7h11v9H2zM13 10h5l3 3v3h-8z"></path><circle cx="7" cy="18" r="2"></circle><circle cx="17" cy="18" r="2"></circle></svg><span>Vehículos<small>Próximamente</small></span></div>
-    <div class="tile off"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-8"></path></svg><span>Informes<small>Próximamente</small></span></div>
+    <a class="tile" href="{% url 'contratos' %}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"></path><path d="M9 12h7M9 16h7"></path></svg>Contratos de servicio</a>
+    <a class="tile" href="{% url 'pagar' %}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 17V7M8 11l4-4 4 4"></path></svg>Cuentas a pagar</a>
+    <a class="tile" href="{% url 'comisiones' %}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19L19 5"></path><circle cx="7" cy="7" r="2.5"></circle><circle cx="17" cy="17" r="2.5"></circle></svg>Comisiones</a>
+    <a class="tile" href="{% url 'vehiculos' %}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 7h11v9H2zM13 10h5l3 3v3h-8z"></path><circle cx="7" cy="18" r="2"></circle><circle cx="17" cy="18" r="2"></circle></svg>Vehículos</a>
+    <a class="tile" href="{% url 'informes' %}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-8"></path></svg>Informes</a>
   </div>
 </section>
 {% endif %}

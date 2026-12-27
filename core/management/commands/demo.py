@@ -1,7 +1,11 @@
 from django.core.management.base import BaseCommand, CommandError
 
 from core import services
-from core.models import Cliente, Producto, Proveedor, Usuario, Variante, Vendedor
+from datetime import timedelta
+
+from django.utils import timezone
+
+from core.models import Cliente, Contrato, CuentaPagar, Producto, Proveedor, Usuario, Variante, Vehiculo, Vendedor
 
 
 class Command(BaseCommand):
@@ -39,4 +43,21 @@ class Command(BaseCommand):
                                             precio_min=minimo, precio_max=maximo)
                 if stock:
                     services.ajustar_stock(milton, v, stock, "Stock inicial")
+        hoy = timezone.localdate()
+        mes_pasado = (hoy.replace(day=1) - timedelta(days=1)).replace(day=1)
+        for nombre, servicio, valor, dia in [
+            ("Colegio San Roque", "Limpieza diaria del colegio", 1000000, 10),
+            ("Clínica Santa Lucía", "Limpieza y desinfección", 1800000, 5),
+        ]:
+            Contrato.objects.create(cliente=Cliente.objects.get(nombre=nombre), descripcion=servicio, valor=valor,
+                                    dia_vencimiento=dia, inicio=mes_pasado)
+        services.generar_mensualidades()
+        camioneta = Vehiculo.objects.create(nombre="Camioneta Hilux", chapa="ABC 123")
+        CuentaPagar.objects.create(categoria="combustible", descripcion="Nafta", importe=350000, fecha=hoy, vence=hoy,
+                                   vehiculo=camioneta, usuario=milton)
+        CuentaPagar.objects.create(categoria="alquiler", descripcion="Depósito", importe=2500000, fecha=hoy,
+                                   vence=hoy + timedelta(days=5), usuario=milton)
+        CuentaPagar.objects.create(categoria="mercaderia", descripcion="Factura 001-123", importe=1320000,
+                                   fecha=hoy - timedelta(days=20), vence=hoy - timedelta(days=3),
+                                   proveedor=Proveedor.objects.first(), usuario=milton)
         self.stdout.write("Datos de prueba cargados. Usuarios: milton y rosa, contraseña educhi123.")

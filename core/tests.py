@@ -1,11 +1,18 @@
-from datetime import timedelta
+import io
+from datetime import date, timedelta
+from decimal import Decimal
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
+from openpyxl import Workbook
 from django.urls import reverse
 from django.utils import timezone
 
-from . import services
-from .models import Cliente, CuentaCobrar, Movimiento, Producto, Proveedor, Usuario, Variante, Vendedor, Venta, sin_iva
+from . import importar, services
+from .models import (
+    Cliente, Contrato, CuentaCobrar, CuentaPagar, Movimiento, Producto, Proveedor, Usuario, Variante, Vehiculo,
+    Vendedor, Venta, sin_iva,
+)
 from .services import ErrorNegocio
 
 
@@ -130,7 +137,12 @@ class StockTests(Base):
 
 
 class PantallasTests(Base):
-    SOLO_COMPLETO = ["proveedores", "cobrar", "entradas_sin_costo", "producto_nuevo", "vendedores"]
+    SOLO_COMPLETO = [
+        "proveedores", "cobrar", "entradas_sin_costo", "producto_nuevo", "vendedores", "contratos", "contrato_nuevo",
+        "reajuste", "pagar", "pagar_nueva", "comisiones", "vehiculos", "vehiculo_nuevo", "informes", "informe_ventas",
+        "informe_clientes", "informe_proveedores", "informe_material", "informe_vehiculos", "informe_cuentas",
+        "informe_stock", "importar",
+    ]
     TODOS = ["inicio", "venta_nueva", "ventas", "entrada", "material", "productos", "clientes", "cliente_nuevo"]
 
     def test_sin_entrar_manda_al_login(self):
@@ -141,7 +153,19 @@ class PantallasTests(Base):
         self.client.force_login(self.milton)
         services.crear_venta(self.milton, self.cliente, self.item(1), Venta.CREDITO, vendedor=self.carlos)
         services.registrar_entrada(self.rosa, self.det, 3)
-        urls = [reverse(n) for n in self.TODOS + self.SOLO_COMPLETO + ["usuarios", "usuario_nuevo"]]
+        services.registrar_entrada(self.milton, self.det, 3, proveedor=self.proveedor, costo=56000)
+        services.salida_material(self.rosa, self.cliente, self.item(1))
+        contrato = Contrato.objects.create(cliente=self.cliente, descripcion="Limpieza", valor=1000000,
+                                           inicio=timezone.localdate())
+        camion = Vehiculo.objects.create(nombre="Hilux", chapa="ABC 123")
+        gasto = CuentaPagar.objects.create(categoria="combustible", importe=200000, vence=timezone.localdate(),
+                                           vehiculo=camion, usuario=self.milton)
+        extra = [reverse("contrato", args=[contrato.pk]), reverse("contrato_editar", args=[contrato.pk]),
+                 reverse("vehiculo", args=[camion.pk]), reverse("pagar_cuenta", args=[gasto.pk]),
+                 reverse("pagar_editar", args=[gasto.pk]), reverse("comisiones_pagar", args=[self.carlos.pk]),
+                 reverse("reajuste") + "?pct=5", reverse("informe_ventas") + "?anio=2025",
+                 reverse("pagar") + "?ver=pagadas", reverse("importar_modelo", args=["productos"])]
+        urls = extra + [reverse(n) for n in self.TODOS + self.SOLO_COMPLETO + ["usuarios", "usuario_nuevo"]]
         urls += [reverse("cobrar") + f"?ver={v}" for v in ("vencidas", "cobradas", "clientes")]
         urls += [reverse(n, args=[1]) for n in ("pedido", "venta_anular", "cobrar_cuenta")]
         urls += [reverse(n, args=[self.det.pk]) for n in ("variante", "variante_editar", "variante_ajustar")]
@@ -214,3 +238,144 @@ class PantallasTests(Base):
         })
         self.client.logout()
         self.assertTrue(self.client.login(username="ana", password="secreta1"))
+
+
+class ContratoTests(Base):
+    def contrato(self, **kw):
+        datos = {"cliente": self.cliente, "descripcion": "Limpieza", "valor": 1000000, "dia_vencimiento": 10,
+                 "inicio": date(2026, 11, 1)}
+        datos.update(kw)
+        return Contrato.objects.create(**datos)
+
+    def test_mensualidad_con_iva_vence_el_mes_siguiente_y_no_se_repite(self):
+        con = self.contrato()
+        self.assertEqual(services.generar_mensualidades(date(2026, 12, 27)), 2)
+        self.assertEqual(services.generar_mensualidades(date(2026, 12, 28)), 0)
+        nov, dic = con.cuentas.order_by("periodo")
+        self.assertEqual((nov.importe, nov.vence, nov.concepto), (1100000, date(2026, 12, 10), "Contrato · noviembre 2026"))
+        self.assertEqual(dic.vence, date(2027, 1, 10))
+        self.assertEqual(services.generar_mensualidades(date(2027, 1, 1)), 1)
+
+    def test_dia_31_cae_en_el_ultimo_dia_de_febrero(self):
+        con = self.contrato(dia_vencimiento=31, inicio=date(2027, 1, 15))
+        services.generar_mensualidades(date(2027, 1, 20))
+        self.assertEqual(con.cuentas.get().vence, date(2027, 2, 28))
+
+    def test_contrato_terminado_deja_de_generar(self):
+        con = self.contrato(inicio=timezone.localdate())
+        services.terminar_contrato(con)
+        self.assertEqual(con.cuentas.count(), 1)
+        self.assertEqual(services.generar_mensualidades(timezone.localdate() + timedelta(days=70)), 0)
+
+    def test_reajuste_general_ajustable_por_contrato(self):
+        a, b, c = self.contrato(), self.contrato(valor=500000), self.contrato(valor=333333)
+        hoy = date(2027, 7, 1)
+        services.reajustar_contratos(self.milton, {a.pk: Decimal("5"), b.pk: Decimal("7.5"), c.pk: Decimal("0")}, hoy)
+        valores = [Contrato.objects.get(pk=x.pk).valor for x in (a, b, c)]
+        self.assertEqual(valores, [1050000, 537500, 333333])
+        # La cuenta de julio ya quedó con el valor anterior; agosto sale con el nuevo.
+        self.assertEqual(a.cuentas.get(periodo=date(2027, 7, 1)).importe, 1100000)
+        services.generar_mensualidades(date(2027, 8, 1))
+        self.assertEqual(a.cuentas.get(periodo=date(2027, 8, 1)).importe, 1155000)
+        self.assertEqual(a.reajustes.get().valor_antes, 1000000)
+
+    def test_contratos_no_generan_comision(self):
+        self.contrato()
+        services.generar_mensualidades()
+        self.assertFalse(services.comisiones_pendientes().exists())
+
+
+class DineroTests(Base):
+    def test_comisiones_se_pagan_por_vendedor(self):
+        services.crear_venta(self.milton, self.cliente, self.item(2), Venta.CONTADO, vendedor=self.carlos)
+        anulada = services.crear_venta(self.milton, self.cliente, self.item(1), Venta.CONTADO, vendedor=self.carlos)
+        services.anular_venta(anulada, self.milton, "Error")
+        services.crear_venta(self.milton, self.cliente, self.item(1), Venta.CONTADO)  # sin vendedor
+        self.assertEqual(sum(v.comision for v in services.comisiones_pendientes(self.carlos)), 8250)
+        self.assertEqual(services.pagar_comisiones(self.carlos, timezone.localdate()), 1)
+        self.assertFalse(services.comisiones_pendientes().exists())
+        with self.assertRaises(ErrorNegocio):
+            services.pagar_comisiones(self.carlos, timezone.localdate())
+
+    def test_gasto_de_combustible_exige_vehiculo(self):
+        self.client.force_login(self.milton)
+        hoy = timezone.localdate().isoformat()
+        datos = {"categoria": "combustible", "descripcion": "Nafta", "importe": "200.000", "fecha": hoy, "vence": hoy}
+        respuesta = self.client.post(reverse("pagar_nueva"), datos)
+        self.assertContains(respuesta, "Elija el vehículo")
+        camion = Vehiculo.objects.create(nombre="Hilux")
+        self.client.post(reverse("pagar_nueva"), dict(datos, vehiculo=camion.pk, ya_pagada="on"))
+        gasto = CuentaPagar.objects.get()
+        self.assertEqual((gasto.importe, gasto.vehiculo, gasto.pagada_el), (200000, camion, timezone.localdate()))
+        self.assertContains(self.client.get(reverse("informe_vehiculos")), "200.000")
+
+    def test_informe_de_ventas_muestra_ganancia(self):
+        self.client.force_login(self.milton)
+        services.crear_venta(self.milton, self.cliente, self.item(2), Venta.CONTADO)
+        html = self.client.get(reverse("informe_ventas")).content.decode()
+        for esperado in ("165.000", "150.000", "15.000", "50.000"):
+            self.assertIn(esperado, html)
+
+    def test_informe_de_material_y_stock(self):
+        self.client.force_login(self.milton)
+        services.salida_material(self.rosa, self.cliente, self.item(4))
+        self.assertContains(self.client.get(reverse("informe_material")), "220.000")
+        self.assertContains(self.client.get(reverse("informe_stock")), "440.000")  # quedan 8 x 55.000
+
+
+def planilla(filas, nombre="planilla.xlsx"):
+    libro = Workbook()
+    for fila in filas:
+        libro.active.append(fila)
+    salida = io.BytesIO()
+    libro.save(salida)
+    return SimpleUploadedFile(nombre, salida.getvalue())
+
+
+class PlanillaTests(Base):
+    TITULOS = [t for _, t, _ in importar.COLUMNAS[importar.PRODUCTOS]]
+
+    def test_importa_productos_y_salta_los_que_ya_existen(self):
+        archivo = planilla([
+            self.TITULOS,
+            ["Lavandina", "1 litro", "lav-1l", "A-2", 6600, 9900, 8800, 11000, 60],
+            ["Lavandina", "5 litros", "LAV-5L", "A-2", "", "41.800", "38.500", "46.200", ""],
+            ["Detergente", "5 litros", "DET-5L", "A-1", 1, 2, 2, 2, 99],
+        ])
+        resultado = importar.importar_productos(archivo, self.milton)
+        self.assertEqual(resultado, {"nuevos": 2, "ya_estaban": 1})
+        chica, grande = Variante.objects.get(codigo="LAV-1L"), Variante.objects.get(codigo="LAV-5L")
+        self.assertEqual(chica.producto, grande.producto)
+        self.assertEqual((chica.stock, chica.costo, grande.precio, grande.costo, grande.stock), (60, 6600, 41800, None, 0))
+        self.det.refresh_from_db()
+        self.assertEqual((self.det.precio, self.det.stock), (82500, 12))
+
+    def test_un_error_no_guarda_nada(self):
+        archivo = planilla([
+            self.TITULOS,
+            ["Lavandina", "1 litro", "LAV-1L", "A-2", 6600, 9900, 8800, 11000, 60],
+            ["Escoba", "", "ESC-01", "C-1", 16500, 27500, 30000, 33000, 9],
+            ["Trapo", "", "", "", "", 82.5, 1, 100, ""],
+        ])
+        with self.assertRaises(importar.ErrorPlanilla) as error:
+            importar.importar_productos(archivo, self.milton)
+        self.assertEqual(len(error.exception.errores), 3)
+        self.assertFalse(Variante.objects.filter(codigo="LAV-1L").exists())
+
+    def test_importa_contratos_y_crea_clientes(self):
+        self.client.force_login(self.milton)
+        archivo = planilla([
+            [t for _, t, _ in importar.COLUMNAS[importar.CONTRATOS]],
+            ["Colegio San Roque", "555", "Palma 456", "Limpieza diaria", 1000000, 10],
+            ["la estrella", "", "", "Limpieza semanal", "500.000", ""],
+        ])
+        respuesta = self.client.post(reverse("importar"), {"tipo": "contratos", "archivo": archivo})
+        self.assertContains(respuesta, "2 contratos nuevos")
+        self.assertEqual(Cliente.objects.count(), 2)
+        self.assertEqual(Contrato.objects.get(cliente=self.cliente).valor, 500000)
+        self.assertEqual(CuentaCobrar.objects.count(), 2)  # ya generó la mensualidad de este mes
+
+    def test_csv_con_punto_y_coma(self):
+        texto = "Producto;Código;Precio de venta con IVA;Precio mínimo con IVA;Precio máximo con IVA\nTrapo;TRA-1;5000;4000;6000\n"
+        archivo = SimpleUploadedFile("p.csv", texto.encode("utf-8-sig"))
+        self.assertEqual(importar.importar_productos(archivo, self.milton)["nuevos"], 1)

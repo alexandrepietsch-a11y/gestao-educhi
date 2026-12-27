@@ -1,12 +1,13 @@
 """Reglas de negocio: todo lo que mueve stock o dinero pasa por acá."""
-from datetime import timedelta
+import calendar
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import Max, Q
 from django.utils import timezone
 
-from .models import CuentaCobrar, Movimiento, Variante, Venta, VentaItem
+from .models import Contrato, CuentaCobrar, Movimiento, Reajuste, Variante, Venta, VentaItem
 
 PLAZO_DIAS = 30
 
@@ -205,3 +206,131 @@ def deshacer_cobro(cuenta):
     cuenta.cobrada_por = None
     cuenta.save(update_fields=["cobrada_el", "cobrada_por"])
     return cuenta
+
+
+# --- contratos ---------------------------------------------------------------
+
+MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+         "noviembre", "diciembre"]
+
+
+def _mes_siguiente(d):
+    return date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+
+
+def _dia(anio, mes, dia):
+    """El día pedido dentro de ese mes; si el mes es más corto, su último día."""
+    return date(anio, mes, min(dia, calendar.monthrange(anio, mes)[1]))
+
+
+@transaction.atomic
+def generar_mensualidades(hoy=None):
+    """Crea la cuenta a cobrar del mes de cada contrato. Se puede llamar muchas veces: no repite.
+
+    El servicio de un mes vence el día fijado del contrato en el mes siguiente.
+    """
+    hoy = hoy or timezone.localdate()
+    este_mes = hoy.replace(day=1)
+    creadas = 0
+    pendientes = Contrato.objects.filter(inicio__lte=hoy).filter(
+        Q(generado_hasta__isnull=True) | Q(generado_hasta__lt=este_mes)
+    )
+    if not pendientes.exists():
+        return 0
+    contratos = pendientes.select_for_update().select_related("cliente")
+    for contrato in contratos:
+        hasta = este_mes
+        if contrato.terminado_el:
+            hasta = min(hasta, contrato.terminado_el.replace(day=1))
+        elif not contrato.activo:
+            continue
+        periodo = _mes_siguiente(contrato.generado_hasta) if contrato.generado_hasta else contrato.inicio.replace(day=1)
+        if periodo > hasta:
+            continue
+        while periodo <= hasta:
+            vence_mes = _mes_siguiente(periodo)
+            _, nueva = CuentaCobrar.objects.get_or_create(
+                contrato=contrato, periodo=periodo,
+                defaults={
+                    "cliente": contrato.cliente,
+                    "concepto": f"Contrato · {MESES[periodo.month - 1]} {periodo.year}",
+                    "importe": contrato.total,
+                    "vence": _dia(vence_mes.year, vence_mes.month, contrato.dia_vencimiento),
+                },
+            )
+            creadas += nueva
+            contrato.generado_hasta = periodo
+            periodo = _mes_siguiente(periodo)
+        contrato.save(update_fields=["generado_hasta"])
+    return creadas
+
+
+@transaction.atomic
+def terminar_contrato(contrato, fecha=None):
+    """Deja de generar cobros después del mes de la fecha indicada."""
+    generar_mensualidades()
+    contrato.refresh_from_db()
+    contrato.activo = False
+    contrato.terminado_el = fecha or timezone.localdate()
+    contrato.save(update_fields=["activo", "terminado_el"])
+    return contrato
+
+
+@transaction.atomic
+def reajustar_contratos(usuario, porcentajes, fecha=None):
+    """porcentajes: {id del contrato: Decimal}. Cambia el valor mensual de ahí en adelante."""
+    fecha = fecha or timezone.localdate()
+    # Las cuentas de los meses ya empezados quedan con el valor anterior.
+    generar_mensualidades(fecha)
+    cambiados = 0
+    for contrato in Contrato.objects.select_for_update().filter(pk__in=porcentajes.keys(), activo=True):
+        pct = porcentajes[contrato.pk]
+        if not pct:
+            continue
+        if pct <= -100:
+            raise ErrorNegocio("El porcentaje de reajuste no es válido.")
+        nuevo = int((Decimal(contrato.valor) * (100 + pct) / 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+        Reajuste.objects.create(
+            contrato=contrato, fecha=fecha, pct=pct, valor_antes=contrato.valor, valor_despues=nuevo, usuario=usuario
+        )
+        contrato.valor = nuevo
+        contrato.save(update_fields=["valor"])
+        cambiados += 1
+    return cambiados
+
+
+# --- cuentas a pagar y comisiones ----------------------------------------------
+
+@transaction.atomic
+def pagar(cuenta, usuario, fecha):
+    if cuenta.pagada_el:
+        raise ErrorNegocio("Esta cuenta ya estaba pagada.")
+    if fecha > timezone.localdate():
+        raise ErrorNegocio("La fecha del pago no puede ser futura.")
+    cuenta.pagada_el = fecha
+    cuenta.pagada_por = usuario
+    cuenta.save(update_fields=["pagada_el", "pagada_por"])
+    return cuenta
+
+
+@transaction.atomic
+def deshacer_pago(cuenta):
+    cuenta.pagada_el = None
+    cuenta.pagada_por = None
+    cuenta.save(update_fields=["pagada_el", "pagada_por"])
+    return cuenta
+
+
+def comisiones_pendientes(vendedor=None):
+    ventas = Venta.objects.filter(anulada=False, comision__gt=0, comision_pagada_el__isnull=True)
+    return ventas.filter(vendedor=vendedor) if vendedor else ventas
+
+
+@transaction.atomic
+def pagar_comisiones(vendedor, fecha):
+    if fecha > timezone.localdate():
+        raise ErrorNegocio("La fecha del pago no puede ser futura.")
+    pagadas = comisiones_pendientes(vendedor).update(comision_pagada_el=fecha)
+    if not pagadas:
+        raise ErrorNegocio("Este vendedor no tiene comisiones pendientes.")
+    return pagadas

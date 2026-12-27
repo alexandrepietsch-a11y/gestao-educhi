@@ -1,7 +1,7 @@
 from django import forms
 from django.contrib.auth.password_validation import validate_password
 
-from .models import Cliente, Producto, Proveedor, Usuario, Variante, Vendedor
+from .models import Cliente, Contrato, CuentaPagar, Producto, Proveedor, Usuario, Variante, Vehiculo, Vendedor
 
 
 class GsField(forms.IntegerField):
@@ -130,3 +130,75 @@ class UsuarioForm(forms.ModelForm):
         if commit:
             usuario.save()
         return usuario
+
+
+class Fecha(forms.DateInput):
+    input_type = "date"
+
+    def __init__(self, **kwargs):
+        super().__init__(format="%Y-%m-%d", **kwargs)
+
+
+class ContratoForm(forms.ModelForm):
+    valor = GsField(label="Valor mensual (sin IVA)", help_text="El sistema le suma el 10% de IVA al cobrar.")
+
+    class Meta:
+        model = Contrato
+        fields = ["cliente", "descripcion", "valor", "dia_vencimiento", "inicio"]
+        widgets = {"inicio": Fecha()}
+        labels = {"inicio": "Cobrar desde el mes de"}
+        help_texts = {
+            "descripcion": "Ejemplo: Limpieza diaria de oficinas",
+            "dia_vencimiento": "Día del mes en que vence el pago. El servicio de un mes vence ese día del mes siguiente.",
+            "inicio": "Elija cualquier día del primer mes que se cobra.",
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["cliente"].queryset = Cliente.objects.filter(activo=True)
+        self.fields["cliente"].empty_label = "— Elija el cliente —"
+        if self.instance.pk:
+            # Una vez creado, el mes de inicio ya generó cobros: no se cambia.
+            del self.fields["inicio"]
+
+    def clean_dia_vencimiento(self):
+        dia = self.cleaned_data["dia_vencimiento"]
+        if not 1 <= dia <= 31:
+            raise forms.ValidationError("Escriba un día entre 1 y 31.")
+        return dia
+
+
+class VehiculoForm(forms.ModelForm):
+    class Meta:
+        model = Vehiculo
+        fields = ["nombre", "chapa", "activo"]
+
+
+class CuentaPagarForm(forms.ModelForm):
+    importe = GsField(label="Importe (con IVA)", min_value=1)
+
+    class Meta:
+        model = CuentaPagar
+        fields = ["categoria", "descripcion", "importe", "fecha", "vence", "proveedor", "vehiculo"]
+        widgets = {"fecha": Fecha(), "vence": Fecha()}
+        help_texts = {
+            "vehiculo": "Obligatorio para combustible y mantenimiento.",
+            "vence": "Si ya está pagada, ponga la fecha del gasto y márquela como pagada después.",
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["proveedor"].queryset = Proveedor.objects.filter(activo=True)
+        self.fields["proveedor"].empty_label = "Sin proveedor"
+        self.fields["vehiculo"].queryset = Vehiculo.objects.filter(activo=True)
+        self.fields["vehiculo"].empty_label = "Ninguno"
+
+    def clean(self):
+        datos = super().clean()
+        if datos.get("categoria") in CuentaPagar.DE_VEHICULO and not datos.get("vehiculo"):
+            self.add_error("vehiculo", "Elija el vehículo de este gasto.")
+        return datos
+
+
+class PlanillaForm(forms.Form):
+    archivo = forms.FileField(label="Planilla (Excel .xlsx o .csv)")

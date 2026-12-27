@@ -1,0 +1,23 @@
+{% extends "core/base.html" %}
+{% load educhi %}
+{% block volver %}{% url 'comisiones' %}{% endblock %}{% block volver_texto %}Volver{% endblock %}
+{% block h1 %}Pagar comisiones a {{ vendedor.nombre }}{% endblock %}
+{% block contenido %}
+{% if ventas %}
+<section class="card">
+  <div class="tabla"><table class="t">
+    <thead><tr><th>Pedido</th><th>Fecha</th><th>Cliente</th><th class="der">Total de la venta</th><th class="der">Comisión</th></tr></thead>
+    <tbody>{% for v in ventas %}
+    <tr><th><a href="{% url 'pedido' v.pk %}">Nº {{ v.numero_str }}</a></th><td>{{ v.fecha|date:"d/m/Y" }}</td><td>{{ v.cliente.nombre }}</td><td class="der">{{ v.total|miles }}</td><td class="der fuerte">{{ v.comision|miles }}</td></tr>
+    {% endfor %}
+    <tr class="total"><th colspan="4">Total a pagar</th><td class="der">{{ total|gs }}</td></tr></tbody>
+  </table></div>
+</section>
+<form method="post" class="card" style="max-width:720px">
+  {% csrf_token %}
+  <div class="campo"><label for="fecha">¿Qué día se pagó?</label>
+    <input type="date" name="fecha" id="fecha" value="{{ hoy|date:'Y-m-d' }}" max="{{ hoy|date:'Y-m-d' }}" required></div>
+  <button class="btn grande" type="submit">Marcar todas como pagadas</button>
+</form>
+{% else %}<div class="card"><p>{{ vendedor.nombre }} no tiene comisiones pendientes.</p></div>{% endif %}
+{% endblock %}

@@ -199,3 +199,4 @@ input[type=checkbox] { width: 28px; height: 28px; accent-color: var(--azul); }
 @media (min-width: 900px) {
   .item.venta { display: grid; grid-template-columns: minmax(0, 1fr) auto 190px 120px; gap: 12px 14px; }
 }
+input[type=file] { font-size: 17px; padding: 12px; border: 2px dashed var(--borde); border-radius: 12px; background: #fff; width: 100%; }

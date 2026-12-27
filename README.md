@@ -3,7 +3,7 @@
 Sistema web da Educhi E.A.S. (Paraguai) para controlar estoque, vendas e contas a receber.
 As telas são em espanhol; este guia é em português.
 
-## O que já funciona (primeira entrega)
+## O que já funciona
 
 - **Acesso** com usuário e senha, em três perfis: administrador (Milton), completo e restrito.
   O perfil restrito não vê custos nem lucro e não muda o preço na venda.
@@ -12,10 +12,14 @@ As telas são em espanhol; este guia é em português.
   e histórico de movimentos de cada produto.
 - **Vendas** à vista ou a prazo (30 dias), com vendedor e comissão, e **pedido numerado impresso em 3 vias**.
 - **Clientes e fornecedores**, com o histórico de compras por mês e por ano.
-- **Contas a receber** das vendas a prazo: em aberto, vencidas, recebidas e por cliente.
-
-Ainda não entraram: contratos de serviço, contas a pagar, relatório de comissões, veículos e relatórios.
-Na tela inicial esses botões aparecem como "Próximamente".
+- **Contratos de serviço**: valor fixo mensal, cobrança gerada sozinha todo mês com 10% de IVA,
+  reajuste anual com percentual geral ajustável por contrato, e encerramento.
+- **Contas a receber** (vendas a prazo e mensalidades) e **contas a pagar** (todas as despesas, por categoria).
+- **Veículos**: combustível e manutenção lançados em contas a pagar com o veículo indicado.
+- **Comissões**: relatório por vendedor e por mês, e baixa quando são pagas.
+- **Relatórios**: vendas, lucro e IVA; compras por cliente e por fornecedor; material entregue a clientes;
+  despesas por veículo; resumo de contas; estoque atual a preço de custo.
+- **Importação por planilha** (Excel ou CSV) de produtos e de contratos, com planilha modelo para baixar.
 
 ## Regras principais
 
@@ -28,6 +32,11 @@ Na tela inicial esses botões aparecem como "Próximamente".
 - Lucro de uma venda = preço sem IVA menos custo sem IVA, vezes a quantidade.
 - A comissão é um percentual do total com IVA, definido no cadastro de cada vendedor.
 - Cancelar uma venda devolve o estoque e apaga a conta a receber; a venda fica registrada como anulada.
+- Contrato: o valor cadastrado é sem IVA. O serviço de um mês gera uma conta que vence no dia fixo do contrato,
+  no mês seguinte. O reajuste vale a partir do mês seguinte; contas já geradas não mudam.
+- Contratos não geram comissão.
+- Compras de mercadoria entram em contas a pagar quando alguém as lança lá; a entrada de estoque não cria a conta sozinha.
+- Planilha: se uma linha tem erro, nada é gravado. Códigos de produto que já existem são pulados.
 
 ## Logo no pedido
 

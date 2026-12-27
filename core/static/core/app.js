@@ -260,6 +260,13 @@
     campo.addEventListener('change', function () { campo.value = campo.value.trim() ? fmt(num(campo.value)) : ''; });
   });
 
+  /* Acciones que piden confirmación antes de enviarse. */
+  document.querySelectorAll('form[data-confirmar]').forEach(function (form) {
+    form.addEventListener('submit', function (e) {
+      if (!window.confirm(form.dataset.confirmar)) e.preventDefault();
+    });
+  });
+
   var imprimir = document.getElementById('imprimir');
   if (imprimir) imprimir.addEventListener('click', function () { window.print(); });
 })();

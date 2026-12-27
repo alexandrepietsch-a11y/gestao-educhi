@@ -1,0 +1,24 @@
+{% extends "core/base.html" %}
+{% load educhi %}
+{% block titulo %}Comisiones{% endblock %}
+{% block h1 %}Comisiones{% endblock %}
+{% block contenido %}
+<section class="stats">
+  <div class="stat {% if total_pendiente %}alerta{% endif %}"><div class="l">Comisiones por pagar, en total</div><div class="n">{{ total_pendiente|gs }}</div></div>
+</section>
+{% include "core/_periodo.html" %}
+<section class="card">
+  {% if filas %}
+  <div class="tabla"><table class="t" style="min-width:820px">
+    <thead><tr><th>Vendedor</th><th class="der">Ventas de {{ per.nombre_mes }}</th><th class="der">Vendido en {{ per.nombre_mes }}</th><th class="der">Comisión de {{ per.nombre_mes }}</th><th class="der">Por pagar (todo)</th><th></th></tr></thead>
+    <tbody>{% for f in filas %}
+    <tr><th>{{ f.vendedor.nombre }} <span class="chico gris" style="font-weight:400">({{ f.vendedor.comision_pct|pct }} %)</span></th>
+      <td class="der">{{ f.n }}</td><td class="der">{{ f.vendido|miles }}</td><td class="der">{{ f.comision|miles }}</td>
+      <td class="der fuerte">{{ f.pendiente|miles }}</td>
+      <td class="der">{% if f.pendiente %}<a class="btn chico" href="{% url 'comisiones_pagar' f.vendedor.pk %}">Pagar</a>{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="gris">Todavía no hay vendedores. Regístrelos en Vendedores.</p>{% endif %}
+</section>
+<p class="chico gris">La comisión es un porcentaje del total de cada venta, con IVA, y se debe desde el día de la venta. Los contratos y las ventas anuladas no generan comisión. "Por pagar" suma todas las comisiones sin pagar, de cualquier mes.</p>
+{% endblock %}

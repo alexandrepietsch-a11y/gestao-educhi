@@ -1,0 +1,34 @@
+{% extends "core/base.html" %}
+{% load educhi %}
+{% block titulo %}Reajuste anual{% endblock %}
+{% block volver %}{% url 'contratos' %}{% endblock %}{% block volver_texto %}Contratos{% endblock %}
+{% block h1 %}Reajuste anual de contratos{% endblock %}
+{% block contenido %}
+<form method="get" class="card">
+  <label for="pct">1. Porcentaje general de este año</label>
+  <div class="fila">
+    <input style="max-width:200px" type="text" name="pct" id="pct" value="{{ general }}" inputmode="decimal" placeholder="Ejemplo: 5" autocomplete="off">
+    <span class="fuerte">%</span>
+    <button class="btn sec" type="submit">Poner en todos</button>
+  </div>
+</form>
+<form method="post" class="col" style="gap:20px">
+  {% csrf_token %}
+  <section class="card">
+    <div class="rotulo">2. Revise cada contrato</div>
+    <p class="gris">Puede cambiar el porcentaje de un contrato. Si lo deja vacío o en 0, ese contrato no cambia.</p>
+    {% if contratos %}
+    <div class="tabla"><table class="t" style="min-width:760px">
+      <thead><tr><th>Cliente</th><th>Servicio</th><th class="der">Valor actual</th><th>Porcentaje</th><th>Último reajuste</th></tr></thead>
+      <tbody>{% for c in contratos %}
+      <tr><th>{{ c.cliente.nombre }}</th><td>{{ c.descripcion }}</td><td class="der">{{ c.valor|miles }}</td>
+        <td><input style="width:110px;min-height:48px" type="text" name="pct_{{ c.pk }}" value="{% if not c.ya_reajustado %}{{ general }}{% endif %}" inputmode="decimal" autocomplete="off" aria-label="Porcentaje para {{ c.cliente.nombre }}"> %</td>
+        <td>{% if c.ultimo_reajuste %}{{ c.ultimo_reajuste.fecha|date:"d/m/Y" }} ({{ c.ultimo_reajuste.pct|pct }} %){% if c.ya_reajustado %} <span class="chip info">Ya reajustado este año</span>{% endif %}{% else %}Nunca{% endif %}</td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="gris">No hay contratos activos.</p>{% endif %}
+  </section>
+  <div class="aviso info">El valor nuevo vale desde el mes que viene. Las cuentas ya creadas, incluida la de este mes, no cambian. El reajuste se hace normalmente el 1º de julio.</div>
+  {% if contratos %}<button class="btn grande" type="submit">Aplicar el reajuste</button>{% endif %}
+</form>
+{% endblock %}
