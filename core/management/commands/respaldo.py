@@ -3,7 +3,7 @@ import time
 
 from django.core.management.base import BaseCommand
 
-from core import respaldo
+from core import externo, respaldo
 
 
 class Command(BaseCommand):
@@ -19,6 +19,9 @@ class Command(BaseCommand):
                 archivo, borradas = respaldo.respaldar(dias)
                 tamano = archivo.stat().st_size // 1024
                 self.stdout.write(f"Copia guardada: {archivo.name} ({tamano} KB). Copias viejas borradas: {borradas}.")
+                if externo.activo():
+                    externo.enviar(archivo)
+                    self.stdout.write("Copia externa cifrada y enviada.")
             except Exception as error:  # el ciclo sigue: una falla no debe apagar las copias siguientes
                 self.stderr.write(f"ERROR al hacer la copia: {error}")
                 if not options["cada_horas"]:

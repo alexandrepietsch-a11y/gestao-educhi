@@ -17,6 +17,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from . import importar as planillas
+from . import externo
 from . import respaldo as respaldos
 from . import services
 from .forms import (
@@ -117,6 +118,8 @@ def inicio(request):
             vencido=vencidas["t"] or 0, vencidas=vencidas["n"],
             sin_costo=Movimiento.objects.filter(tipo=Movimiento.ENTRADA, costo__isnull=True).count(),
         )
+        if request.user.es_admin:
+            ctx["externo"] = externo.situacion()
     return render(request, "core/inicio.html", ctx)
 
 
@@ -1094,4 +1097,5 @@ def copia(request):
     ultima = respaldos.ultima()
     return render(request, "core/copia.html", {
         "ultima": datetime.fromtimestamp(ultima.stat().st_mtime, tz=timezone.get_current_timezone()) if ultima else None,
+        "externo": externo.situacion(),
     })

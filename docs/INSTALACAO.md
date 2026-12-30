@@ -98,8 +98,10 @@ Sempre conferir a configuração antes de aplicar (`nginx -t`, por exemplo) e **
   Protege contra erro de uso (apagar algo sem querer), não contra a perda da VPS.
 - **Fora da VPS, manual:** o administrador entra em "Copia de seguridad" na tela inicial e baixa uma cópia
   para o computador, pendrive ou Google Drive. Sugestão: uma vez por semana.
-- **Fora da VPS, automática:** falta escolher o destino (por exemplo uma pasta do Google Drive) e configurar
-  o envio na VPS com `rclone`. Fica para depois da instalação, porque depende de uma conta e de uma autorização.
+- **Fora da VPS, automática:** com `EDUCHI_AGE_PUBLICA` e `EDUCHI_EXTERNO_DESTINO` no `.env`, cada cópia diária é
+  criptografada (age) e enviada (rclone), com 30 diárias e 12 mensais. Se o envio falhar ou atrasar mais de 48 horas,
+  aparece um aviso na tela inicial do administrador. A chave privada fica só com o responsável: sem ela, ninguém abre as cópias.
+  Para abrir uma: `age -d -i chave-privada.txt -o copia.sqlite3.gz ARQUIVO.sqlite3.gz.age`.
 - Os snapshots da Hostinger também cobrem o Educhi, junto com o resto da VPS.
 
 Para restaurar uma cópia (o sistema fica parado alguns minutos):

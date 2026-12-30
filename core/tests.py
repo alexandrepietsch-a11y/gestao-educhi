@@ -1,6 +1,15 @@
+import gzip
 import io
+import os
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import unittest
 from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
+from unittest import mock
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
@@ -8,7 +17,7 @@ from openpyxl import Workbook
 from django.urls import reverse
 from django.utils import timezone
 
-from . import importar, services
+from . import externo, importar, respaldo, services
 from .models import (
     Cliente, Contrato, CuentaCobrar, CuentaPagar, Movimiento, Producto, Proveedor, Usuario, Variante, Vehiculo,
     Vendedor, Venta, sin_iva,
@@ -396,6 +405,61 @@ class RespaldoTests(Base):
         respuesta = self.client.post(reverse("copia"))
         self.assertIn("attachment", respuesta["Content-Disposition"])
         self.assertEqual(b"".join(respuesta.streaming_content)[:2], b"\x1f\x8b")  # archivo gzip
+
+
+@unittest.skipUnless(shutil.which("age") and shutil.which("rclone"), "necesita age y rclone")
+class ExternoTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.clave = self.tmp / "privada.txt"
+        subprocess.run(["age-keygen", "-o", self.clave], check=True, capture_output=True)
+        publica = subprocess.run(["age-keygen", "-y", self.clave], check=True, capture_output=True, text=True).stdout.strip()
+        entorno = mock.patch.dict(os.environ, {"EDUCHI_AGE_PUBLICA": publica, "EDUCHI_RESPALDOS_DIR": str(self.tmp / "local"),
+                                               "EDUCHI_EXTERNO_DESTINO": str(self.tmp / "afuera")})
+        entorno.start()
+        self.addCleanup(entorno.stop)
+
+    def copia(self):
+        base = sqlite3.connect(self.tmp / "base.sqlite3")
+        base.execute("create table if not exists t (x)")
+        base.execute("insert into t values (7)")
+        base.commit()
+        base.close()
+        archivo = respaldo.carpeta() / "educhi-2026-12-30-0100.sqlite3.gz"
+        with gzip.open(archivo, "wb") as salida:
+            salida.write((self.tmp / "base.sqlite3").read_bytes())
+        return archivo
+
+    def test_cifra_envia_y_se_puede_restaurar(self):
+        vieja = self.tmp / "afuera" / "diarias" / "educhi-2020-01-01-0000.sqlite3.gz.age"
+        vieja.parent.mkdir(parents=True)
+        vieja.write_text("vieja")
+        os.utime(vieja, (0, 0))
+        archivo = self.copia()
+        externo.enviar(archivo)
+        self.assertFalse(vieja.exists())
+        self.assertEqual(len(list((self.tmp / "afuera" / "mensuales").iterdir())), 1)
+        enviada = self.tmp / "afuera" / "diarias" / f"{archivo.name}.age"
+        self.assertNotEqual(enviada.read_bytes()[:2], b"\x1f\x8b")  # no es el gzip en claro
+        abierta = subprocess.run(["age", "-d", "-i", self.clave, enviada], check=True, capture_output=True).stdout
+        (self.tmp / "restaurada.sqlite3").write_bytes(gzip.decompress(abierta))
+        restaurada = sqlite3.connect(self.tmp / "restaurada.sqlite3")
+        self.assertEqual(restaurada.execute("select x from t").fetchone(), (7,))
+        restaurada.close()
+        self.assertFalse(externo.situacion()["falla"])
+
+    def test_una_falla_avisa_al_administrador_y_no_borra_nada(self):
+        externo.enviar(self.copia())
+        ultimo = externo.situacion()["ultimo"]
+        with mock.patch.dict(os.environ, {"EDUCHI_EXTERNO_DESTINO": "noexiste:x"}), self.assertRaises(RuntimeError):
+            externo.enviar(self.copia())
+        self.assertEqual((externo.situacion()["falla"], externo.situacion()["ultimo"]), (True, ultimo))
+        self.client.force_login(self.milton)
+        self.assertContains(self.client.get(reverse("inicio")), "copia de seguridad externa no se está enviando")
+        self.client.force_login(self.rosa)
+        self.assertNotContains(self.client.get(reverse("inicio")), "copia de seguridad externa")
 
 
 class VehiculoTests(Base):

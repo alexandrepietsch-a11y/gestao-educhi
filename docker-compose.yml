@@ -36,11 +36,17 @@ services:
   respaldo:                        # cópia de segurança diária, guardada por EDUCHI_RESPALDOS_DIAS dias
     <<: *comum
     command: ["python", "manage.py", "respaldo", "--cada-horas", "24"]
-    mem_limit: 150m
+    mem_limit: 256m
+    environment:
+      RCLONE_CONFIG: /rclone/rclone.conf
+    volumes:
+      - educhi-data:/data
+      - educhi-rclone:/rclone      # autorização do Google Drive; só este contêiner a enxerga
     cpus: 0.5
     depends_on:
       educhi:
         condition: service_healthy
 
 volumes:
+  educhi-rclone:
   educhi-data:

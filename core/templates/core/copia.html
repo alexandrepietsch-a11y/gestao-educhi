@@ -6,6 +6,9 @@
 <section class="card">
   <p>El sistema guarda solo una copia de todos los datos cada día.
     {% if ultima %}La última es del <span class="fuerte">{{ ultima|date:"d/m/Y H:i" }}</span>.{% else %}Todavía no hay ninguna copia automática.{% endif %}</p>
+  {% if externo.falla %}<div class="aviso error">La copia externa no se está enviando. Avise a la persona que cuida el sistema.</div>
+  {% elif externo.ultimo %}<p>Además se envió una copia cifrada fuera del servidor el <span class="fuerte">{{ externo.ultimo|date:"d/m/Y H:i" }}</span>.</p>
+  {% elif externo %}<p>La copia externa está configurada; todavía no se envió la primera.</p>{% endif %}
   <div class="aviso info">Además, conviene bajar una copia de vez en cuando y guardarla en otro lugar: en esta computadora, en un pendrive o en Google Drive. Así los datos no se pierden aunque falle el servidor.</div>
   <form method="post">{% csrf_token %}<button class="btn grande" type="submit">Bajar una copia ahora</button></form>
   <p class="chico gris">Se baja un archivo con todos los datos del sistema. Guárdelo sin abrirlo.</p>

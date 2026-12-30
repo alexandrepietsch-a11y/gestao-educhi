@@ -7,6 +7,7 @@
 </div>
 {% endblock %}
 {% block contenido %}
+{% if externo.falla %}<div class="aviso error">La copia de seguridad externa no se está enviando. Avise a la persona que cuida el sistema.</div>{% endif %}
 {% if user.es_completo %}
 <section class="stats">
   <div class="stat"><div class="l">Ventas de hoy</div><div class="n">{{ ventas_hoy|gs }}</div>
