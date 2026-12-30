@@ -1,0 +1,36 @@
+# Túnel de saída da Cloudflare, só para o Gestión Educhi.
+# Uso na VPS:  docker compose -f docker-compose.yml -f docker-compose.tunel.yml up -d
+# Não publica porta, não usa o socket do Docker e só enxerga o contêiner "educhi".
+# Precisa de dois valores no arquivo .env.tunel (modo 600, nunca no GitHub):
+#   TUNNEL_TOKEN=...            credencial do túnel nomeado, copiada do painel da Cloudflare
+# e de CLOUDFLARED_VERSAO no .env (versão fixa da imagem oficial, ex.: 2026.12.0).
+services:
+  educhi:
+    networks: [default, tunel]
+
+  tunel:
+    image: cloudflare/cloudflared:${CLOUDFLARED_VERSAO:?defina CLOUDFLARED_VERSAO no .env}
+    command: ["tunnel", "--no-autoupdate", "run"]
+    env_file: .env.tunel
+    restart: unless-stopped
+    networks: [tunel]
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 100
+    mem_limit: 128m
+    cpus: 0.5
+    depends_on:
+      educhi:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  tunel:
+    name: educhi-tunel

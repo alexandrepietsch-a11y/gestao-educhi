@@ -4,3 +4,4 @@ backups
 staticfiles
 .env
 __pycache__
+.env.tunel
