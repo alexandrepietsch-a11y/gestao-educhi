@@ -68,6 +68,7 @@ urlpatterns = [
     path("informes/vehiculos/", views.informe_vehiculos, name="informe_vehiculos"),
     path("informes/cuentas/", views.informe_cuentas, name="informe_cuentas"),
     path("informes/stock/", views.informe_stock, name="informe_stock"),
+    path("copia/", views.copia, name="copia"),
     path("importar/", views.importar, name="importar"),
     path("importar/modelo-<str:tipo>.xlsx", views.importar_modelo, name="importar_modelo"),
 ]

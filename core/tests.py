@@ -379,3 +379,14 @@ class PlanillaTests(Base):
         texto = "Producto;Código;Precio de venta con IVA;Precio mínimo con IVA;Precio máximo con IVA\nTrapo;TRA-1;5000;4000;6000\n"
         archivo = SimpleUploadedFile("p.csv", texto.encode("utf-8-sig"))
         self.assertEqual(importar.importar_productos(archivo, self.milton)["nuevos"], 1)
+
+
+class RespaldoTests(Base):
+    def test_solo_el_administrador_baja_la_copia(self):
+        self.client.force_login(self.rosa)
+        self.assertRedirects(self.client.get(reverse("copia")), reverse("inicio"))
+        self.client.force_login(self.milton)
+        self.assertEqual(self.client.get(reverse("copia")).status_code, 200)
+        respuesta = self.client.post(reverse("copia"))
+        self.assertIn("attachment", respuesta["Content-Disposition"])
+        self.assertEqual(b"".join(respuesta.streaming_content)[:2], b"\x1f\x8b")  # archivo gzip

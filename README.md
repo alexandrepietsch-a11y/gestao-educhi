@@ -59,14 +59,12 @@ Depois abra http://127.0.0.1:8000. Para rodar os testes automáticos: `python ma
 
 ## Colocar na VPS (ainda não foi feito)
 
-O sistema roda em um contêiner Docker separado, com banco de dados próprio (SQLite, em um volume),
-para não interferir no site e nas automações que já estão na VPS.
+O roteiro completo está em [docs/INSTALACAO.md](docs/INSTALACAO.md). Ele começa por uma consulta somente
+leitura da VPS (`deploy/consulta.sh`), pede um snapshot antes de qualquer alteração e explica como desfazer.
 
-1. Copiar `.env.example` para `.env` e preencher (senha do primeiro usuário, endereço do site).
-2. `docker compose up -d --build`
-3. Apontar o proxy da VPS (com HTTPS) do domínio da Educhi para `127.0.0.1:8010`.
-
-Falta definir junto com a publicação: o domínio, o proxy com HTTPS e a cópia de segurança diária fora da VPS.
+O sistema roda em contêineres Docker separados, com banco de dados próprio e limites de memória,
+processador e disco, para não interferir no site e nas automações que já estão na VPS.
+O endereço fica no arquivo `.env` e pode ser trocado depois sem mexer nos dados.
 
 ## Organização do código
 

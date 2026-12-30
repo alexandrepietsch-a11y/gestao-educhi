@@ -1,6 +1,7 @@
 import json
+import tempfile
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import wraps
 
@@ -9,13 +10,14 @@ from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import Count, F, Q, Sum
 from django.db.models.functions import TruncMonth
-from django.http import HttpResponse
+from django.http import FileResponse, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from . import importar as planillas
+from . import respaldo as respaldos
 from . import services
 from .forms import (
     ClienteForm, ContratoForm, CuentaPagarForm, PlanillaForm, ProductoForm, ProveedorForm, UsuarioForm,
@@ -1043,3 +1045,19 @@ def importar_modelo(request, tipo):
     )
     respuesta["Content-Disposition"] = f'attachment; filename="modelo-{tipo}.xlsx"'
     return respuesta
+
+
+# --- copia de seguridad ---------------------------------------------------------
+
+@solo_admin
+def copia(request):
+    """El administrador baja una copia de la base para guardarla fuera del servidor."""
+    if request.method == "POST":
+        temporal = tempfile.NamedTemporaryFile(suffix=".sqlite3.gz")
+        respaldos.copia_comprimida(temporal.name)
+        nombre = f"educhi-{timezone.localtime():%Y-%m-%d-%H%M}.sqlite3.gz"
+        return FileResponse(open(temporal.name, "rb"), as_attachment=True, filename=nombre)
+    ultima = respaldos.ultima()
+    return render(request, "core/copia.html", {
+        "ultima": datetime.fromtimestamp(ultima.stat().st_mtime, tz=timezone.get_current_timezone()) if ultima else None,
+    })

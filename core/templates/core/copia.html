@@ -1,0 +1,13 @@
+{% extends "core/base.html" %}
+{% block titulo %}Copia de seguridad{% endblock %}
+{% block ancho %}angosto{% endblock %}
+{% block h1 %}Copia de seguridad{% endblock %}
+{% block contenido %}
+<section class="card">
+  <p>El sistema guarda solo una copia de todos los datos cada día.
+    {% if ultima %}La última es del <span class="fuerte">{{ ultima|date:"d/m/Y H:i" }}</span>.{% else %}Todavía no hay ninguna copia automática.{% endif %}</p>
+  <div class="aviso info">Además, conviene bajar una copia de vez en cuando y guardarla en otro lugar: en esta computadora, en un pendrive o en Google Drive. Así los datos no se pierden aunque falle el servidor.</div>
+  <form method="post">{% csrf_token %}<button class="btn grande" type="submit">Bajar una copia ahora</button></form>
+  <p class="chico gris">Se baja un archivo con todos los datos del sistema. Guárdelo sin abrirlo.</p>
+</section>
+{% endblock %}

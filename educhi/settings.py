@@ -18,8 +18,10 @@ if not SECRET_KEY:
         raise RuntimeError("Defina EDUCHI_SECRET_KEY (ver .env.example).")
     SECRET_KEY = "solo-para-desarrollo"
 
-ALLOWED_HOSTS = [h.strip() for h in os.environ.get("EDUCHI_HOSTS", "localhost,127.0.0.1").split(",") if h.strip()]
-CSRF_TRUSTED_ORIGINS = [f"https://{h}" for h in ALLOWED_HOSTS if h not in ("localhost", "127.0.0.1")]
+# Endereços do sistema, separados por vírgula. "localhost" sempre vale, para a verificação interna de saúde.
+_hosts = [h.strip() for h in os.environ.get("EDUCHI_HOSTS", "").split(",") if h.strip()]
+ALLOWED_HOSTS = _hosts + ["localhost", "127.0.0.1"]
+CSRF_TRUSTED_ORIGINS = [f"https://{h}" for h in _hosts]
 
 INSTALLED_APPS = [
     "django.contrib.auth",

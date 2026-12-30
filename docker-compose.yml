@@ -1,13 +1,46 @@
-# Gestión Educhi: roda isolado, em um contêiner próprio, sem mexer no que já existe na VPS.
+# Gestión Educhi: roda isolado, em contêineres próprios, sem mexer no que já existe na VPS.
+# Tudo que muda de uma instalação para outra fica no arquivo .env (ver .env.example).
+name: educhi
+
+x-comum: &comum
+  build: .
+  image: educhi:local
+  restart: unless-stopped
+  env_file: .env
+  volumes:
+    - educhi-data:/data            # banco de dados e cópias; fica fora do contêiner, não se perde ao atualizar
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 100
+  logging:                         # os registros nunca passam de 30 MB por contêiner
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
 services:
   educhi:
-    build: .
-    restart: unless-stopped
-    env_file: .env
-    volumes:
-      - educhi-data:/data        # banco de dados (fica fora do contêiner, não se perde ao atualizar)
+    <<: *comum
+    mem_limit: ${EDUCHI_MEMORIA:-400m}   # teto de memória: se passar, só este contêiner reinicia
+    cpus: ${EDUCHI_CPUS:-1.0}
     ports:
-      - "127.0.0.1:8010:8000"    # só acessível de dentro da VPS; o HTTPS fica com o proxy da VPS
+      # Só acessível de dentro da VPS; quem atende a internet (com HTTPS) é o proxy que já existe nela.
+      - "127.0.0.1:${EDUCHI_PORTA:-8010}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8000/entrar/', headers={'X-Forwarded-Proto': 'https', 'Host': 'localhost'}), timeout=5)"]
+      interval: 1m
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  respaldo:                        # cópia de segurança diária, guardada por EDUCHI_RESPALDOS_DIAS dias
+    <<: *comum
+    command: ["python", "manage.py", "respaldo", "--cada-horas", "24"]
+    mem_limit: 150m
+    cpus: 0.5
+    depends_on:
+      educhi:
+        condition: service_healthy
 
 volumes:
   educhi-data:
