@@ -15,7 +15,8 @@ As telas são em espanhol; este guia é em português.
 - **Contratos de serviço**: valor fixo mensal, cobrança gerada sozinha todo mês com 10% de IVA,
   reajuste anual com percentual geral ajustável por contrato, e encerramento.
 - **Contas a receber** (vendas a prazo e mensalidades) e **contas a pagar** (todas as despesas, por categoria).
-- **Veículos**: combustível e manutenção lançados em contas a pagar com o veículo indicado.
+- **Veículos**: abastecimento com km anterior, km atual e litros; consumo médio (km por litro) e custo por km,
+  somando combustível, manutenção e troca de óleo; último óleo trocado e km rodados desde então.
 - **Comissões**: relatório por vendedor e por mês, e baixa quando são pagas.
 - **Relatórios**: vendas, lucro e IVA; compras por cliente e por fornecedor; material entregue a clientes;
   despesas por veículo; resumo de contas; estoque atual a preço de custo.

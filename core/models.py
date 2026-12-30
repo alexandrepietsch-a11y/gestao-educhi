@@ -276,18 +276,20 @@ class CuentaPagar(models.Model):
     MERCADERIA = "mercaderia"
     COMBUSTIBLE = "combustible"
     MANTENIMIENTO = "mantenimiento"
+    ACEITE = "aceite"
     CATEGORIAS = [
         (MERCADERIA, "Compra de mercadería"),
         ("alquiler", "Alquiler"),
         ("salarios", "Salarios"),
         (COMBUSTIBLE, "Combustible"),
         (MANTENIMIENTO, "Mantenimiento de vehículo"),
+        (ACEITE, "Cambio de aceite"),
         ("servicios", "Luz, agua, teléfono, internet"),
         ("impuestos", "Impuestos"),
         ("comisiones", "Comisiones"),
         ("otros", "Otros gastos"),
     ]
-    DE_VEHICULO = (COMBUSTIBLE, MANTENIMIENTO)
+    DE_VEHICULO = (COMBUSTIBLE, MANTENIMIENTO, ACEITE)
 
     categoria = models.CharField("tipo de gasto", max_length=14, choices=CATEGORIAS)
     descripcion = models.CharField("detalle", max_length=200, blank=True)
@@ -296,6 +298,8 @@ class CuentaPagar(models.Model):
     vence = models.DateField("vence el")
     proveedor = models.ForeignKey(Proveedor, null=True, blank=True, on_delete=models.PROTECT, related_name="cuentas")
     vehiculo = models.ForeignKey(Vehiculo, null=True, blank=True, on_delete=models.PROTECT, related_name="gastos")
+    km = models.PositiveIntegerField("kilometraje del vehículo", null=True, blank=True)
+    litros = models.DecimalField("litros cargados", max_digits=8, decimal_places=2, null=True, blank=True)
     pagada_el = models.DateField(null=True, blank=True)
     pagada_por = models.ForeignKey(Usuario, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     usuario = models.ForeignKey(Usuario, on_delete=models.PROTECT, related_name="+")

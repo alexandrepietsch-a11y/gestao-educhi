@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django import forms
 from django.contrib.auth.password_validation import validate_password
 
@@ -174,15 +176,70 @@ class VehiculoForm(forms.ModelForm):
         fields = ["nombre", "chapa", "activo"]
 
 
-class CuentaPagarForm(forms.ModelForm):
-    importe = GsField(label="Importe (con IVA)", min_value=1)
+class LitrosField(forms.DecimalField):
+    """Litros con hasta dos decimales: acepta 45,5 y 45.5."""
+
+    widget = forms.TextInput(attrs={"inputmode": "decimal", "autocomplete": "off"})
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("max_digits", 8)
+        kwargs.setdefault("decimal_places", 2)
+        kwargs.setdefault("min_value", Decimal("0.01"))
+        super().__init__(**kwargs)
+
+    def to_python(self, value):
+        if isinstance(value, str):
+            value = value.replace(",", ".").strip()
+        return super().to_python(value)
+
+
+def validar_km(vehiculo, km, excluir=None):
+    """El kilometraje de una carga de combustible no puede ser menor que el último registrado."""
+    from .services import km_anterior
+    anterior = km_anterior(vehiculo, excluir=excluir)
+    if anterior is not None and km <= anterior:
+        raise forms.ValidationError(
+            f"El kilometraje tiene que ser mayor que el anterior ({anterior:,} km).".replace(",", ".")
+        )
+
+
+class CombustibleForm(forms.ModelForm):
+    """Carga de combustible de un vehículo: lo mínimo para calcular el consumo."""
+
+    km = GsField(label="Kilometraje ahora", min_value=1, help_text="El número que marca el tablero del vehículo.")
+    litros = LitrosField(label="Litros cargados")
+    importe = GsField(label="Cuánto se pagó (Gs.)", min_value=1)
 
     class Meta:
         model = CuentaPagar
-        fields = ["categoria", "descripcion", "importe", "fecha", "vence", "proveedor", "vehiculo"]
+        fields = ["fecha", "km", "litros", "importe", "proveedor"]
+        widgets = {"fecha": Fecha()}
+        labels = {"fecha": "Fecha de la carga", "proveedor": "Estación de servicio (opcional)"}
+
+    def __init__(self, *args, vehiculo, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.vehiculo = vehiculo
+        self.fields["proveedor"].queryset = Proveedor.objects.filter(activo=True)
+        self.fields["proveedor"].empty_label = "Sin indicar"
+
+    def clean_km(self):
+        km = self.cleaned_data["km"]
+        validar_km(self.vehiculo, km, excluir=self.instance.pk)
+        return km
+
+
+class CuentaPagarForm(forms.ModelForm):
+    importe = GsField(label="Importe (con IVA)", min_value=1)
+    km = GsField(label="Kilometraje del vehículo", required=False, min_value=1,
+                 help_text="Obligatorio en combustible. En mantenimiento y cambio de aceite, conviene ponerlo.")
+    litros = LitrosField(label="Litros cargados", required=False, help_text="Solo para combustible.")
+
+    class Meta:
+        model = CuentaPagar
+        fields = ["categoria", "descripcion", "importe", "fecha", "vence", "proveedor", "vehiculo", "km", "litros"]
         widgets = {"fecha": Fecha(), "vence": Fecha()}
         help_texts = {
-            "vehiculo": "Obligatorio para combustible y mantenimiento.",
+            "vehiculo": "Obligatorio para combustible, mantenimiento y cambio de aceite.",
             "vence": "Si ya está pagada, ponga la fecha del gasto y márquela como pagada después.",
         }
 
@@ -197,6 +254,17 @@ class CuentaPagarForm(forms.ModelForm):
         datos = super().clean()
         if datos.get("categoria") in CuentaPagar.DE_VEHICULO and not datos.get("vehiculo"):
             self.add_error("vehiculo", "Elija el vehículo de este gasto.")
+        if datos.get("categoria") == CuentaPagar.COMBUSTIBLE:
+            for campo, mensaje in (("km", "Escriba el kilometraje del vehículo."), ("litros", "Escriba los litros cargados.")):
+                if not datos.get(campo) and campo not in self.errors:
+                    self.add_error(campo, mensaje)
+            if datos.get("km") and datos.get("vehiculo"):
+                try:
+                    validar_km(datos["vehiculo"], datos["km"], excluir=self.instance.pk)
+                except forms.ValidationError as error:
+                    self.add_error("km", error)
+        else:
+            datos["litros"] = None
         return datos
 
 

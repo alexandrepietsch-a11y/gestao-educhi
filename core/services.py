@@ -7,7 +7,7 @@ from django.db import transaction
 from django.db.models import Max, Q
 from django.utils import timezone
 
-from .models import Contrato, CuentaCobrar, Movimiento, Reajuste, Variante, Venta, VentaItem
+from .models import Contrato, CuentaCobrar, CuentaPagar, Movimiento, Reajuste, Variante, Venta, VentaItem
 
 PLAZO_DIAS = 30
 
@@ -334,3 +334,58 @@ def pagar_comisiones(vendedor, fecha):
     if not pagadas:
         raise ErrorNegocio("Este vendedor no tiene comisiones pendientes.")
     return pagadas
+
+
+# --- vehículos: consumo de combustible y costo por kilómetro ----------------------
+
+def km_anterior(vehiculo, excluir=None):
+    """Último kilometraje registrado del vehículo (en cualquier gasto), o None."""
+    gastos = CuentaPagar.objects.filter(vehiculo=vehiculo, km__isnull=False)
+    if excluir:
+        gastos = gastos.exclude(pk=excluir)
+    return gastos.aggregate(m=Max("km"))["m"]
+
+
+def consumo_vehiculo(vehiculo):
+    """Resumen de un vehículo a partir de sus gastos.
+
+    El consumo se calcula entre la primera y la última carga con kilometraje:
+    kilómetros recorridos dividido por los litros cargados después de la primera carga.
+    Así una carga parcial no distorsiona el promedio; solo el valor de cada carga suelta.
+    """
+    gastos = list(CuentaPagar.objects.filter(vehiculo=vehiculo).order_by("km", "fecha", "id"))
+    cargas = [g for g in gastos if g.categoria == CuentaPagar.COMBUSTIBLE and g.km and g.litros]
+    cargas.sort(key=lambda g: g.km)
+    previa = None
+    for carga in cargas:
+        carga.km_previo = previa.km if previa else None
+        carga.recorrido = carga.km - previa.km if previa else None
+        carga.km_por_litro = (
+            Decimal(carga.recorrido) / carga.litros if previa and carga.recorrido > 0 and carga.litros else None
+        )
+        previa = carga
+    resumen = {
+        "cargas": cargas[::-1], "km_actual": max((g.km for g in gastos if g.km), default=None),
+        "km_por_litro": None, "costo_km_combustible": None, "costo_km_total": None, "recorrido": 0,
+        "otros": [g for g in gastos if g.categoria != CuentaPagar.COMBUSTIBLE][::-1],
+    }
+    aceites = [g for g in gastos if g.categoria == CuentaPagar.ACEITE]
+    aceites.sort(key=lambda g: (g.fecha, g.id))
+    resumen["ultimo_aceite"] = aceites[-1] if aceites else None
+    if resumen["ultimo_aceite"] and resumen["ultimo_aceite"].km and resumen["km_actual"]:
+        resumen["km_desde_aceite"] = resumen["km_actual"] - resumen["ultimo_aceite"].km
+    if len(cargas) >= 2:
+        primera, ultima = cargas[0], cargas[-1]
+        recorrido = ultima.km - primera.km
+        litros = sum(c.litros for c in cargas[1:])
+        combustible = sum(c.importe for c in cargas[1:])
+        # Mantenimiento y aceite del mismo tramo, por fecha.
+        otros = sum(g.importe for g in gastos
+                    if g.categoria != CuentaPagar.COMBUSTIBLE and primera.fecha <= g.fecha <= ultima.fecha)
+        if recorrido > 0 and litros:
+            resumen.update(
+                recorrido=recorrido, km_por_litro=Decimal(recorrido) / litros,
+                costo_km_combustible=round(combustible / recorrido),
+                costo_km_total=round((combustible + otros) / recorrido),
+            )
+    return resumen

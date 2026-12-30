@@ -53,8 +53,14 @@ class Command(BaseCommand):
                                     dia_vencimiento=dia, inicio=mes_pasado)
         services.generar_mensualidades()
         camioneta = Vehiculo.objects.create(nombre="Camioneta Hilux", chapa="ABC 123")
-        CuentaPagar.objects.create(categoria="combustible", descripcion="Nafta", importe=350000, fecha=hoy, vence=hoy,
-                                   vehiculo=camioneta, usuario=milton)
+        for dias, km, litros, importe in [(21, 48200, 55, 420000), (12, 48750, 52, 400000), (3, 49310, 54, 415000)]:
+            CuentaPagar.objects.create(
+                categoria="combustible", descripcion="Diésel", importe=importe, fecha=hoy - timedelta(days=dias),
+                vence=hoy - timedelta(days=dias), pagada_el=hoy - timedelta(days=dias), pagada_por=milton,
+                vehiculo=camioneta, usuario=milton, km=km, litros=litros,
+            )
+        CuentaPagar.objects.create(categoria="aceite", descripcion="Aceite y filtro", importe=380000,
+                                   fecha=hoy - timedelta(days=8), vence=hoy, vehiculo=camioneta, usuario=milton, km=49000)
         CuentaPagar.objects.create(categoria="alquiler", descripcion="Depósito", importe=2500000, fecha=hoy,
                                    vence=hoy + timedelta(days=5), usuario=milton)
         CuentaPagar.objects.create(categoria="mercaderia", descripcion="Factura 001-123", importe=1320000,

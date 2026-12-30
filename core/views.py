@@ -20,7 +20,7 @@ from . import importar as planillas
 from . import respaldo as respaldos
 from . import services
 from .forms import (
-    ClienteForm, ContratoForm, CuentaPagarForm, PlanillaForm, ProductoForm, ProveedorForm, UsuarioForm,
+    ClienteForm, CombustibleForm, ContratoForm, CuentaPagarForm, PlanillaForm, ProductoForm, ProveedorForm, UsuarioForm,
     VarianteForm, VarianteNuevaForm, VehiculoForm, VendedorForm,
 )
 from .models import (
@@ -684,7 +684,10 @@ def pagar(request):
 def pagar_form(request, pk=None):
     cuenta = get_object_or_404(CuentaPagar, pk=pk) if pk else None
     hoy = timezone.localdate()
-    form = CuentaPagarForm(request.POST or None, instance=cuenta, initial=None if cuenta else {"fecha": hoy, "vence": hoy})
+    inicial = None if cuenta else {
+        "fecha": hoy, "vence": hoy, "vehiculo": request.GET.get("vehiculo"), "categoria": request.GET.get("categoria"),
+    }
+    form = CuentaPagarForm(request.POST or None, instance=cuenta, initial=inicial)
     if request.method == "POST" and form.is_valid():
         nueva = form.save(commit=False)
         if not cuenta:
@@ -693,6 +696,8 @@ def pagar_form(request, pk=None):
         if request.POST.get("ya_pagada") and not nueva.pagada_el:
             services.pagar(nueva, request.user, min(nueva.fecha, hoy))
         messages.success(request, "Cuenta guardada.")
+        if request.GET.get("vehiculo") and nueva.vehiculo_id:
+            return redirect("vehiculo", pk=nueva.vehiculo_id)
         return redirect("pagar")
     return render(request, "core/form.html", {
         "titulo": "Cambiar cuenta a pagar" if cuenta else "Nueva cuenta a pagar", "forms": [form],
@@ -746,10 +751,30 @@ def vehiculo(request, pk):
         CuentaPagar.objects.filter(vehiculo=veh).annotate(mes=TruncMonth("fecha")).values("mes")
         .annotate(total=Sum("importe"), n=Count("id")).order_by("-mes")
     )
-    return render(request, "core/persona.html", {
-        "persona": veh, "datos": [("Chapa", veh.chapa)], "titulo_historial": "Gastos de este vehículo",
-        "unidad": "gastos", "anios": _por_anio(meses), "editar": reverse("vehiculo_editar", args=[veh.pk]),
-        "volver": reverse("vehiculos"), "nota": "Combustible y mantenimiento, por la fecha del gasto.",
+    return render(request, "core/vehiculo.html", {
+        "vehiculo": veh, "r": services.consumo_vehiculo(veh), "anios": _por_anio(meses),
+    })
+
+
+@completo
+def vehiculo_combustible(request, pk):
+    veh = get_object_or_404(Vehiculo, pk=pk)
+    hoy = timezone.localdate()
+    form = CombustibleForm(request.POST or None, vehiculo=veh, initial={"fecha": hoy})
+    if request.method == "POST" and form.is_valid():
+        carga = form.save(commit=False)
+        carga.categoria, carga.vehiculo, carga.usuario, carga.vence = CuentaPagar.COMBUSTIBLE, veh, request.user, carga.fecha
+        carga.save()
+        if not request.POST.get("a_credito"):
+            services.pagar(carga, request.user, min(carga.fecha, hoy))
+        messages.success(request, "Carga de combustible guardada.")
+        return redirect("vehiculo", pk=veh.pk)
+    anterior = services.km_anterior(veh)
+    return render(request, "core/form.html", {
+        "titulo": f"Cargar combustible: {veh.nombre}", "forms": [form], "volver": reverse("vehiculo", args=[veh.pk]),
+        "nota": (f"Kilometraje anterior: {miles(anterior)} km." if anterior else
+                 "Es la primera carga de este vehículo. El consumo se calcula a partir de la segunda."),
+        "casilla": ("a_credito", "Todavía no se pagó (queda en Cuentas a pagar)"),
     })
 
 
@@ -960,14 +985,23 @@ def informe_vehiculos(request):
         a[2 + columna] += g.importe
         if g.fecha.month == per["mes"]:
             a[columna] += g.importe
-    filas = [[nombre] + [miles(x) for x in a] + [miles(a[2] + a[3])] for nombre, a in sorted(acumulado.items())]
+    consumos = {str(v): services.consumo_vehiculo(v) for v in Vehiculo.objects.all()}
+
+    def extra(nombre):
+        r = consumos.get(nombre, {})
+        return [f"{r['km_por_litro']:.1f}".replace(".", ",") if r.get("km_por_litro") else "—",
+                miles(r["costo_km_total"]) if r.get("costo_km_total") is not None else "—"]
+
+    filas = [[nombre] + [miles(x) for x in a] + [miles(a[2] + a[3])] + extra(nombre)
+             for nombre, a in sorted(acumulado.items())]
     sumas = [sum(a[i] for a in acumulado.values()) for i in range(4)]
     mes = per["nombre_mes"].capitalize()
     return _informe(request, "Gastos por vehículo", per, [_tabla(
-        ["Vehículo", f"Combustible {mes}", f"Mantenimiento {mes}", f"Combustible {per['anio']}",
-         f"Mantenimiento {per['anio']}", f"Total {per['anio']}"],
-        filas, ["Total"] + [miles(x) for x in sumas] + [miles(sumas[2] + sumas[3])],
-        nota="Gastos cargados en Cuentas a pagar con un vehículo, por la fecha del gasto.")])
+        ["Vehículo", f"Combustible {mes}", f"Mantenimiento y aceite {mes}", f"Combustible {per['anio']}",
+         f"Mantenimiento y aceite {per['anio']}", f"Total {per['anio']}", "Km por litro", "Gs. por km"],
+        filas, ["Total"] + [miles(x) for x in sumas] + [miles(sumas[2] + sumas[3]), "", ""],
+        nota="Gastos por la fecha del gasto. Km por litro y Gs. por km (combustible, mantenimiento y aceite) "
+             "se calculan con todas las cargas del vehículo, no solo las de este período.")])
 
 
 @completo

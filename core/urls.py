@@ -59,6 +59,7 @@ urlpatterns = [
     path("vehiculos/nuevo/", views.vehiculo_form, name="vehiculo_nuevo"),
     path("vehiculos/<int:pk>/", views.vehiculo, name="vehiculo"),
     path("vehiculos/<int:pk>/editar/", views.vehiculo_form, name="vehiculo_editar"),
+    path("vehiculos/<int:pk>/combustible/", views.vehiculo_combustible, name="vehiculo_combustible"),
     # Informes
     path("informes/", views.informes, name="informes"),
     path("informes/ventas/", views.informe_ventas, name="informe_ventas"),

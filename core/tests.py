@@ -159,9 +159,14 @@ class PantallasTests(Base):
                                            inicio=timezone.localdate())
         camion = Vehiculo.objects.create(nombre="Hilux", chapa="ABC 123")
         gasto = CuentaPagar.objects.create(categoria="combustible", importe=200000, vence=timezone.localdate(),
-                                           vehiculo=camion, usuario=self.milton)
+                                           vehiculo=camion, usuario=self.milton, km=1000, litros=30)
+        CuentaPagar.objects.create(categoria="combustible", importe=200000, vence=timezone.localdate(),
+                                   vehiculo=camion, usuario=self.milton, km=1400, litros=40)
+        CuentaPagar.objects.create(categoria="aceite", importe=150000, vence=timezone.localdate(), vehiculo=camion,
+                                   usuario=self.milton, km=1200)
         extra = [reverse("contrato", args=[contrato.pk]), reverse("contrato_editar", args=[contrato.pk]),
-                 reverse("vehiculo", args=[camion.pk]), reverse("pagar_cuenta", args=[gasto.pk]),
+                 reverse("vehiculo", args=[camion.pk]), reverse("vehiculo_combustible", args=[camion.pk]),
+                 reverse("pagar_nueva") + f"?vehiculo={camion.pk}&categoria=aceite", reverse("pagar_cuenta", args=[gasto.pk]),
                  reverse("pagar_editar", args=[gasto.pk]), reverse("comisiones_pagar", args=[self.carlos.pk]),
                  reverse("reajuste") + "?pct=5", reverse("informe_ventas") + "?anio=2025",
                  reverse("pagar") + "?ver=pagadas", reverse("importar_modelo", args=["productos"])]
@@ -300,7 +305,8 @@ class DineroTests(Base):
     def test_gasto_de_combustible_exige_vehiculo(self):
         self.client.force_login(self.milton)
         hoy = timezone.localdate().isoformat()
-        datos = {"categoria": "combustible", "descripcion": "Nafta", "importe": "200.000", "fecha": hoy, "vence": hoy}
+        datos = {"categoria": "combustible", "descripcion": "Nafta", "importe": "200.000", "fecha": hoy, "vence": hoy,
+                 "km": "45.000", "litros": "30,5"}
         respuesta = self.client.post(reverse("pagar_nueva"), datos)
         self.assertContains(respuesta, "Elija el vehículo")
         camion = Vehiculo.objects.create(nombre="Hilux")
@@ -390,3 +396,52 @@ class RespaldoTests(Base):
         respuesta = self.client.post(reverse("copia"))
         self.assertIn("attachment", respuesta["Content-Disposition"])
         self.assertEqual(b"".join(respuesta.streaming_content)[:2], b"\x1f\x8b")  # archivo gzip
+
+
+class VehiculoTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.camion = Vehiculo.objects.create(nombre="Hilux", chapa="ABC 123")
+        self.client.force_login(self.milton)
+
+    def carga(self, km, litros, importe, dias=0, **extra):
+        datos = {"fecha": (timezone.localdate() - timedelta(days=dias)).isoformat(), "km": km, "litros": litros,
+                 "importe": importe}
+        datos.update(extra)
+        return self.client.post(reverse("vehiculo_combustible", args=[self.camion.pk]), datos)
+
+    def test_consumo_promedio_y_costo_por_km(self):
+        self.carga("10.000", "40", "300.000", dias=20)
+        self.carga("10.400", "40", "320.000", dias=10)       # 400 km con 40 l = 10 km/l
+        self.carga("10.900", "60,5", "480.000", a_credito="on")   # 500 km con 60,5 l
+        CuentaPagar.objects.create(categoria="aceite", importe=250000, vence=timezone.localdate(), vehiculo=self.camion,
+                                   fecha=timezone.localdate() - timedelta(days=5), usuario=self.milton, km=10600)
+        r = services.consumo_vehiculo(self.camion)
+        self.assertEqual(r["recorrido"], 900)
+        self.assertEqual(round(r["km_por_litro"], 2), round(Decimal(900) / Decimal("100.5"), 2))
+        self.assertEqual(r["costo_km_combustible"], round(800000 / 900))
+        self.assertEqual(r["costo_km_total"], round(1050000 / 900))
+        self.assertEqual((r["km_actual"], r["km_desde_aceite"]), (10900, 300))
+        ultima, media, primera = r["cargas"]
+        self.assertEqual((media.km_previo, media.recorrido, media.km_por_litro), (10000, 400, Decimal(10)))
+        self.assertIsNone(primera.km_por_litro)
+        # Pagada al contado por defecto; "todavía no se pagó" la deja abierta.
+        self.assertEqual(CuentaPagar.objects.filter(pagada_el__isnull=True, categoria="combustible").count(), 1)
+        html = self.client.get(reverse("vehiculo", args=[self.camion.pk])).content.decode()
+        for esperado in ("9,0 km por litro", "Gs. 1.167", "10.400", "hace 300 km"):
+            self.assertIn(esperado, html)
+        self.assertContains(self.client.get(reverse("informe_vehiculos")), "9,0")
+
+    def test_km_no_puede_bajar(self):
+        self.carga("10.000", "40", "300.000")
+        respuesta = self.carga("9.500", "40", "300.000")
+        self.assertContains(respuesta, "mayor que el anterior (10.000 km)")
+        self.assertEqual(CuentaPagar.objects.count(), 1)
+
+    def test_combustible_en_cuentas_a_pagar_exige_km_y_litros(self):
+        hoy = timezone.localdate().isoformat()
+        respuesta = self.client.post(reverse("pagar_nueva"), {
+            "categoria": "combustible", "importe": "100.000", "fecha": hoy, "vence": hoy, "vehiculo": self.camion.pk,
+        })
+        self.assertContains(respuesta, "Escriba el kilometraje")
+        self.assertContains(respuesta, "Escriba los litros")

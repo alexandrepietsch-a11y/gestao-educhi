@@ -1,0 +1,64 @@
+{% extends "core/base.html" %}
+{% load educhi %}
+{% block titulo %}{{ vehiculo.nombre }}{% endblock %}
+{% block volver %}{% url 'vehiculos' %}{% endblock %}{% block volver_texto %}Vehículos{% endblock %}
+{% block h1 %}{{ vehiculo.nombre }}{% if not vehiculo.activo %} <span class="chip alerta">Inactivo</span>{% endif %}{% endblock %}
+{% block contenido %}
+<section class="stats">
+  <div class="stat"><div class="l">Kilometraje</div><div class="n">{% if r.km_actual %}{{ r.km_actual|miles }} km{% else %}Sin datos{% endif %}</div>
+    <div class="s">Chapa: {{ vehiculo.chapa|default:"sin indicar" }}</div></div>
+  <div class="stat"><div class="l">Consumo promedio</div><div class="n">{% if r.km_por_litro %}{{ r.km_por_litro|floatformat:1 }} km por litro{% else %}Sin datos{% endif %}</div>
+    <div class="s">{% if r.km_por_litro %}En {{ r.recorrido|miles }} km recorridos{% else %}Hacen falta 2 cargas con kilometraje{% endif %}</div></div>
+  <div class="stat"><div class="l">Costo por kilómetro</div><div class="n">{% if r.costo_km_total is not None %}{{ r.costo_km_total|gs }}{% else %}Sin datos{% endif %}</div>
+    <div class="s">{% if r.costo_km_total is not None %}Solo combustible: {{ r.costo_km_combustible|gs }}{% else %}Combustible, mantenimiento y aceite{% endif %}</div></div>
+  <div class="stat"><div class="l">Último cambio de aceite</div><div class="n">{% if r.ultimo_aceite %}{{ r.ultimo_aceite.fecha|date:"d/m/Y" }}{% else %}Sin datos{% endif %}</div>
+    <div class="s">{% if r.ultimo_aceite.km %}A los {{ r.ultimo_aceite.km|miles }} km{% if r.km_desde_aceite is not None %} · hace {{ r.km_desde_aceite|miles }} km{% endif %}{% endif %}</div></div>
+</section>
+<div class="fila">
+  <a class="btn" style="flex:2 1 260px" href="{% url 'vehiculo_combustible' vehiculo.pk %}">+ Cargar combustible</a>
+  <a class="btn sec" style="flex:1 1 220px" href="{% url 'pagar_nueva' %}?vehiculo={{ vehiculo.pk }}&categoria=aceite">+ Cambio de aceite</a>
+  <a class="btn sec" style="flex:1 1 220px" href="{% url 'pagar_nueva' %}?vehiculo={{ vehiculo.pk }}&categoria=mantenimiento">+ Mantenimiento</a>
+  <a class="btn sec" style="flex:1 1 160px" href="{% url 'vehiculo_editar' vehiculo.pk %}">Cambiar datos</a>
+</div>
+<section class="card">
+  <h2>Cargas de combustible</h2>
+  {% if r.cargas %}
+  <div class="tabla"><table class="t" style="min-width:820px">
+    <thead><tr><th>Fecha</th><th class="der">Km anterior</th><th class="der">Km actual</th><th class="der">Km recorridos</th><th class="der">Litros</th><th class="der">Importe</th><th class="der">Km por litro</th></tr></thead>
+    <tbody>{% for c in r.cargas %}
+    <tr><th><a href="{% url 'pagar_editar' c.pk %}">{{ c.fecha|date:"d/m/Y" }}</a></th>
+      <td class="der">{% if c.km_previo %}{{ c.km_previo|miles }}{% else %}—{% endif %}</td><td class="der">{{ c.km|miles }}</td>
+      <td class="der">{% if c.recorrido is not None %}{{ c.recorrido|miles }}{% else %}—{% endif %}</td>
+      <td class="der">{{ c.litros|floatformat:"-2" }}</td><td class="der">{{ c.importe|miles }}</td>
+      <td class="der fuerte">{% if c.km_por_litro %}{{ c.km_por_litro|floatformat:1 }}{% else %}—{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  <p class="chico gris">El "km por litro" de cada fila es exacto cuando se llena el tanque en cada carga. Si una carga fue parcial, esa fila y la siguiente salen distorsionadas, pero el consumo promedio de arriba sigue siendo correcto.</p>
+  {% else %}<p class="gris">Todavía no hay cargas de combustible con kilometraje.</p>{% endif %}
+</section>
+<section class="card">
+  <h2>Mantenimiento y cambios de aceite</h2>
+  {% if r.otros %}
+  <div class="tabla"><table class="t" style="min-width:640px">
+    <thead><tr><th>Fecha</th><th>Tipo</th><th>Detalle</th><th class="der">Km</th><th class="der">Importe</th></tr></thead>
+    <tbody>{% for g in r.otros %}
+    <tr><th><a href="{% url 'pagar_editar' g.pk %}">{{ g.fecha|date:"d/m/Y" }}</a></th><td>{{ g.get_categoria_display }}</td><td>{{ g.descripcion }}</td>
+      <td class="der">{% if g.km %}{{ g.km|miles }}{% else %}—{% endif %}</td><td class="der fuerte">{{ g.importe|miles }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="gris">Todavía no hay gastos de mantenimiento ni cambios de aceite.</p>{% endif %}
+</section>
+<section class="card">
+  <h2>Gastos por mes y por año</h2>
+  {% if anios %}
+  <div class="tabla"><table class="t">
+    <thead><tr><th>Período</th><th class="der">Gastos</th><th class="der">Total</th></tr></thead>
+    <tbody>{% for a in anios %}
+    <tr class="total"><th>Año {{ a.anio }}</th><td class="der">{{ a.n }}</td><td class="der">{{ a.total|gs }}</td></tr>
+    {% for m in a.meses %}<tr><td>{{ m.mes|date:"F"|capfirst }}</td><td class="der">{{ m.n }}</td><td class="der">{{ m.total|gs }}</td></tr>{% endfor %}
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="gris">Todavía no hay nada registrado.</p>{% endif %}
+</section>
+<p class="chico gris">Costo por kilómetro = combustible, mantenimiento y aceite, dividido por los kilómetros recorridos entre la primera y la última carga. Valores en guaraníes.</p>
+{% endblock %}
