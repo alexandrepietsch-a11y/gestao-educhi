@@ -421,6 +421,7 @@ class VehiculoTests(Base):
         self.assertEqual(round(r["km_por_litro"], 2), round(Decimal(900) / Decimal("100.5"), 2))
         self.assertEqual(r["costo_km_combustible"], round(800000 / 900))
         self.assertEqual(r["costo_km_total"], round(1050000 / 900))
+        self.assertEqual((r["costo_km_aceite"], r["costo_km_mantenimiento"]), (round(250000 / 900), 0))
         self.assertEqual((r["km_actual"], r["km_desde_aceite"]), (10900, 300))
         ultima, media, primera = r["cargas"]
         self.assertEqual((media.km_previo, media.recorrido, media.km_por_litro), (10000, 400, Decimal(10)))

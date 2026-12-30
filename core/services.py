@@ -380,12 +380,18 @@ def consumo_vehiculo(vehiculo):
         litros = sum(c.litros for c in cargas[1:])
         combustible = sum(c.importe for c in cargas[1:])
         # Mantenimiento y aceite del mismo tramo, por fecha.
-        otros = sum(g.importe for g in gastos
-                    if g.categoria != CuentaPagar.COMBUSTIBLE and primera.fecha <= g.fecha <= ultima.fecha)
+        del_tramo = [g for g in gastos if primera.fecha <= g.fecha <= ultima.fecha]
+        aceite = sum(g.importe for g in del_tramo if g.categoria == CuentaPagar.ACEITE)
+        mantenimiento = sum(g.importe for g in del_tramo
+                            if g.categoria not in (CuentaPagar.COMBUSTIBLE, CuentaPagar.ACEITE))
         if recorrido > 0 and litros:
             resumen.update(
                 recorrido=recorrido, km_por_litro=Decimal(recorrido) / litros,
+                gasto_combustible=combustible, gasto_mantenimiento=mantenimiento, gasto_aceite=aceite,
+                gasto_total=combustible + mantenimiento + aceite,
                 costo_km_combustible=round(combustible / recorrido),
-                costo_km_total=round((combustible + otros) / recorrido),
+                costo_km_mantenimiento=round(mantenimiento / recorrido),
+                costo_km_aceite=round(aceite / recorrido),
+                costo_km_total=round((combustible + mantenimiento + aceite) / recorrido),
             )
     return resumen
