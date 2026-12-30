@@ -1,17 +1,20 @@
 import gzip
 import io
+import json
 import os
 import shutil
 import sqlite3
 import subprocess
 import tempfile
 import unittest
+import urllib.parse
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from unittest import mock
 
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import CommandError, call_command
 from django.test import TestCase
 from openpyxl import Workbook
 from django.urls import reverse
@@ -460,6 +463,43 @@ class ExternoTests(Base):
         self.assertContains(self.client.get(reverse("inicio")), "copia de seguridad externa no se está enviando")
         self.client.force_login(self.rosa)
         self.assertNotContains(self.client.get(reverse("inicio")), "copia de seguridad externa")
+
+    def paso(self, nombre, entrada=""):
+        salida = io.StringIO()
+        with mock.patch("sys.stdin", io.StringIO(entrada)):
+            call_command("copia_externa", nombre, stdout=salida)
+        return salida.getvalue().strip()
+
+    def test_autorizar_drive(self):
+        with mock.patch.dict(os.environ, {"RCLONE_CONFIG": str(self.tmp / "rclone.conf")}):
+            self.assertEqual(self.paso("estado"), "sin-cliente")
+            with self.assertRaises(CommandError):
+                self.paso("cliente", "cualquier cosa")
+            self.paso("cliente", "12-abc.apps.googleusercontent.com\nGOCSPX-x_y-1\n")
+            self.assertEqual((self.tmp / "rclone.conf").stat().st_mode & 0o777, 0o600)
+            self.assertEqual(self.paso("estado"), "sin-permiso")
+            linea, enlace = self.paso("enlace").splitlines()
+            pedido = urllib.parse.parse_qs(urllib.parse.urlparse(enlace).query)
+            self.assertNotIn("GOCSPX", enlace)
+            with self.assertRaises(CommandError):
+                self.paso("autorizar", f"{linea}\nhttp://127.0.0.1:53682/?state=otro&code=c\n")
+            respuesta = {"access_token": "a", "refresh_token": "r%", "expires_in": 3599, "scope": pedido["scope"][0]}
+            with mock.patch("urllib.request.urlopen", return_value=io.BytesIO(json.dumps(respuesta).encode())) as red:
+                self.paso("autorizar", f"{linea}\nhttp://127.0.0.1:53682/?state={pedido['state'][0]}&code=4%2Fc&scope=x\n")
+            self.assertEqual(urllib.parse.parse_qs(red.call_args[0][1].decode())["code"], ["4/c"])
+            self.assertEqual(self.paso("estado"), "listo")
+            leida = subprocess.run(["rclone", "config", "dump"], check=True, capture_output=True, text=True).stdout
+            self.assertEqual(json.loads(json.loads(leida)["drive"]["token"])["refresh_token"], "r%")
+
+    def test_probar_restauracion(self):
+        base = sqlite3.connect(self.tmp / "base.sqlite3")
+        base.execute("create table core_usuario (x)")
+        base.close()
+        externo.enviar(self.copia())
+        self.assertIn("RESTAURAÇÃO OK", self.paso("probar", self.clave.read_text()))
+        otra = subprocess.run(["age-keygen"], check=True, capture_output=True, text=True).stdout
+        with self.assertRaisesMessage(CommandError, "não abriu"):
+            self.paso("probar", otra)
 
 
 class VehiculoTests(Base):

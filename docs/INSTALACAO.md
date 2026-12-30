@@ -102,6 +102,8 @@ Sempre conferir a configuração antes de aplicar (`nginx -t`, por exemplo) e **
   criptografada (age) e enviada (rclone), com 30 diárias e 12 mensais. Se o envio falhar ou atrasar mais de 48 horas,
   aparece um aviso na tela inicial do administrador. A chave privada fica só com o responsável: sem ela, ninguém abre as cópias.
   Para abrir uma: `age -d -i chave-privada.txt -o copia.sqlite3.gz ARQUIVO.sqlite3.gz.age`.
+  Para ligar (ou trocar a conta do Drive): `bash deploy/ligar-copia.sh`, que também testa a restauração a partir do Drive.
+  A autorização usa um cliente OAuth do Google em modo Pessoal, com acesso só aos arquivos criados pelo próprio sistema.
 - Os snapshots da Hostinger também cobrem o Educhi, junto com o resto da VPS.
 
 Para restaurar uma cópia (o sistema fica parado alguns minutos):
