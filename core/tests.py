@@ -1,5 +1,6 @@
 import contextlib
 import gzip
+import hashlib
 import io
 import json
 import os
@@ -463,9 +464,9 @@ class ExternoTests(Base):
         os.environ.pop("EDUCHI_EXTERNO_APAGAR", None)
         self.diarias, self.mensuales = self.tmp / "afuera" / "diarias", self.tmp / "afuera" / "mensuales"
 
-    def par(self, nombre):
+    def par(self, nombre, *opciones):
         clave = self.tmp / f"ficticia-{nombre}.txt"
-        subprocess.run(["age-keygen", "-o", clave], check=True, capture_output=True)
+        subprocess.run(["age-keygen", *opciones, "-o", clave], check=True, capture_output=True)
         publica = subprocess.run(["age-keygen", "-y", clave], check=True, capture_output=True, text=True).stdout.strip()
         return clave, publica
 
@@ -491,10 +492,12 @@ class ExternoTests(Base):
         os.utime(archivo, (0, 0))
         return archivo
 
-    def cifrar_a_mano(self, contenido, nombre):
+    def cifrar_a_mano(self, contenido, nombre, publica=None):
         claro, cifrado = self.tmp / f"{nombre}.claro", self.tmp / f"{nombre}.age"
         claro.write_bytes(contenido)
-        subprocess.run(["age", "-r", self.publica, "-o", cifrado, claro], check=True, capture_output=True)
+        # ALLOW_INSECURE: solo para fabricar aquí una copia antigua ficticia.
+        subprocess.run(["age", "-r", publica or self.publica, "-o", cifrado, claro], check=True, capture_output=True,
+                       env={**os.environ, "AGE_PQC_REQUIRED": "ALLOW_INSECURE"})
         return cifrado
 
     def verificar(self, pacote, clave, saida, recibo=None):
@@ -511,7 +514,7 @@ class ExternoTests(Base):
         self.assertEqual(recibo["sha256_cifrado"], externo._huella(enviada))
         self.assertEqual(recibo["sha256_gzip"], externo._huella(archivo))
         self.assertEqual(recibo["destinatario"], self.publica)
-        self.assertNotEqual(enviada.read_bytes()[:2], b"\x1f\x8b")
+        self.assertTrue(enviada.read_bytes().startswith(b"age-encryption.org/v1\n-> mlkem768x25519 "))
         abierta = subprocess.run(["age", "-d", "-i", self.clave, enviada], check=True, capture_output=True).stdout
         self.assertEqual(gzip.decompress(abierta), gzip.decompress(archivo.read_bytes()))
         self.assertFalse(externo.situacion()["falla"])
@@ -595,28 +598,43 @@ class ExternoTests(Base):
 
     def test_destinatario_solo_publica_y_no_existe_probar(self):
         self.assertEqual(self.paso("destinatario", self.publica + "\n"), self.publica)
-        final = "p" if self.publica[-1] == "q" else "q"
-        for malo in (self.privada(), self.publica[:-1], self.publica[:-1] + final, "cualquier cosa", ""):
-            with self.assertRaises(CommandError):
-                self.paso("destinatario", malo + "\n")
+        self.assertEqual(len(self.publica), externo.LARGO)
+
+        def cambiada(i):  # misma forma, un carácter distinto: solo la suma de control de age lo nota
+            return self.publica[:i] + ("p" if self.publica[i] == "q" else "q") + self.publica[i + 1:]
+
+        _, antigua = self.par("antigua", "-pq=false")
+        malas = {"privada": self.privada(), "antigua": antigua, "sin el final": self.publica[:-1],
+                 "cortada en 1024": self.publica[:1024], "en dos lineas": self.publica[:1000] + "\n" + self.publica[1000:],
+                 "cambiada al final": cambiada(1958), "cambiada al medio": cambiada(980), "otra": "cualquier cosa", "vacia": ""}
+        for nombre, mala in malas.items():
+            with self.subTest(nombre), self.assertRaises(CommandError) as error:
+                self.paso("destinatario", mala + "\n")
+            if mala:
+                self.assertNotIn(mala.splitlines()[0], str(error.exception), nombre)
         with self.assertRaises(CommandError):
             self.paso("probar")
 
     def test_el_servidor_no_genera_ni_descifra(self):
-        for ruta in ("deploy/ligar-copia.sh", "core/externo.py", "core/management/commands/copia_externa.py"):
+        for ruta in ("deploy/ligar-copia.sh", "core/externo.py", "core/management/commands/copia_externa.py", "Dockerfile"):
             texto = (Path(settings.BASE_DIR) / ruta).read_text()
             for prohibido in ("age-keygen", '"-d"', "age -d"):
                 self.assertNotIn(prohibido, texto, ruta)
 
     def test_generacion_legada_y_nueva(self):
         legado = self.copia("0100", 1)
-        legada = self.cifrar_a_mano(legado.read_bytes(), "legada")  # formato anterior: gzip cifrado, sin recibo
+        clave_a, publica_a = self.par("anterior", "-pq=false")
+        legada = self.cifrar_a_mano(legado.read_bytes(), "legada", publica_a)  # clave antigua, sin recibo
+        self.assertIn(b"\n-> X25519 ", legada.read_bytes()[:100])
+        huella = externo._huella(legada)
         clave_b, publica_b = self.par("b")
         with mock.patch.dict(os.environ, {"EDUCHI_AGE_PUBLICA": publica_b}):
             externo.enviar(self.copia("0200", 2))
         (nueva,) = self.diarias.iterdir()
-        r = self.verificar(legada, self.clave, "v")
+        self.assertNotEqual(self.verificar(legada, clave_b, "x").returncode, 0)  # la clave nueva no abre la antigua
+        r = self.verificar(legada, clave_a, "v")
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(externo._huella(legada), huella)
         r = self.verificar(nueva, clave_b, "n", self.tmp / "afuera" / "recibos" / f"{nueva.name}.json")
         self.assertEqual(r.returncode, 0, r.stderr)
         for carpeta, valor in (("v", 1), ("n", 2)):
@@ -647,7 +665,23 @@ class ExternoTests(Base):
             self.assertNotEqual(r.returncode, 0, nombre)
             self.assertIn("FALHOU", r.stderr, nombre)
 
-    def script(self, env, entrada, *args, falla="0"):
+    def test_clave_antigua_no_cifra_y_no_toca_nada(self):
+        diaria = self.vieja(self.diarias)
+        _, antigua = self.par("antigua", "-pq=false")
+        with mock.patch.dict(os.environ, {"EDUCHI_AGE_PUBLICA": antigua, "EDUCHI_EXTERNO_APAGAR": "1"}), \
+                self.assertRaises(RuntimeError):
+            externo.enviar(self.copia())
+        # Aunque se salteara la forma y el entorno dijera lo contrario, age tampoco cifra con ella.
+        with mock.patch.dict(os.environ, {"AGE_PQC_REQUIRED": "ALLOW_INSECURE"}), \
+                mock.patch.object(externo, "publica", return_value=antigua), self.assertRaises(RuntimeError) as error:
+            externo.enviar(self.copia())
+        self.assertIn("age falló", str(error.exception))
+        self.assertEqual([p.read_text() for p in self.diarias.iterdir()], ["vieja"])
+        self.assertTrue(diaria.exists())
+        self.assertFalse(self.mensuales.exists())
+        self.assertTrue(externo.situacion()["falla"])
+
+    def script(self, env, entrada, *args, falla="0", pub=None):
         """Corre ligar-copia.sh sobre una carpeta temporal, con un docker falso en el PATH."""
         raiz = Path(tempfile.mkdtemp(dir=self.tmp))
         (raiz / "deploy").mkdir()
@@ -658,7 +692,7 @@ class ExternoTests(Base):
         (raiz / "bin" / "docker").chmod(0o755)
         registro = raiz / "registro"
         entorno = {"PATH": f"{raiz / 'bin'}:{os.environ['PATH']}", "LOG": str(registro), "FALLA": falla,
-                   "PUB": self.par(raiz.name)[1]}
+                   "PUB": pub or self.par(raiz.name)[1]}
         r = subprocess.run(["bash", str(raiz / "deploy" / "ligar-copia.sh"), *args], input=entrada, env=entorno,
                            capture_output=True, text=True, timeout=60)
         return r, (raiz / ".env").read_text(), registro.read_text(), entorno["PUB"]
@@ -682,6 +716,21 @@ class ExternoTests(Base):
         self.assertEqual(sorted(env.splitlines()), sorted(antes.splitlines()))
         self.assertNotIn(nueva, env)
         self.assertNotIn(" up ", registro)
+
+    def test_script_cambia_la_antigua_y_guarda_la_nueva_entera(self):
+        _, antigua = self.par("antigua", "-pq=false")
+        antes = f"OTRA=1\nEDUCHI_AGE_PUBLICA={antigua}\nEDUCHI_EXTERNO_DESTINO=otro:x\n"
+        # Sin --trocar-chave: por ser del formato antiguo, igual pide una nueva. Si se cancela, no cambia nada.
+        r, env, registro, _ = self.script(antes, self.publica + "\nnao\n", pub=self.publica)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(env, antes)
+        r, env, registro, _ = self.script(antes, self.publica + "\nsim\n", pub=self.publica)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(self.publica + "\n", registro)  # lo pegado llegó entero a la validación
+        self.assertEqual(sorted(env.splitlines()),
+                         sorted(["OTRA=1", f"EDUCHI_AGE_PUBLICA={self.publica}", "EDUCHI_EXTERNO_DESTINO=otro:x"]))
+        self.assertIn(hashlib.sha256(self.publica.encode()).hexdigest(), r.stdout)
+        self.assertIn(" up ", registro)
 
     def test_autorizar_drive(self):
         with mock.patch.dict(os.environ, {"RCLONE_CONFIG": str(self.tmp / "rclone.conf")}):

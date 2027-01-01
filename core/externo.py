@@ -22,8 +22,12 @@ from . import respaldo
 DIAS, MESES = 30, 12
 MAXIMO_SIN_COPIA = timedelta(hours=48)
 SUFIJO = ".sqlite3.gz"
-# Destinatario X25519 de age: "age1" y 58 caracteres bech32.
-PUBLICA = re.compile(r"age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}")
+# Destinatario poscuántico de age (ML-KEM-768 + X25519): "age1pq1" y 1952 caracteres bech32, 1959 en total.
+# Esto solo mira la forma. La suma de control la comprueba age, al cargar la clave y en cada cifrado.
+LARGO = 1959
+PUBLICA = re.compile(r"age1pq1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{1952}")
+# age se niega a cifrar con claves antiguas, diga lo que diga el .env. Las copias antiguas se siguen pudiendo abrir.
+POLITICA = {"AGE_PQC_REQUIRED": "ALLOW_ONLY_DECRYPT"}
 
 
 def activo():
@@ -34,7 +38,7 @@ def publica():
     """La clave pública configurada. Si no lo es, falla sin repetir el valor (podría ser un secreto)."""
     valor = os.environ.get("EDUCHI_AGE_PUBLICA", "").strip()
     if not PUBLICA.fullmatch(valor):
-        raise RuntimeError("EDUCHI_AGE_PUBLICA no es una clave pública age válida.")
+        raise RuntimeError("EDUCHI_AGE_PUBLICA no es una clave pública age poscuántica (age1pq1, 1959 caracteres).")
     return valor
 
 
@@ -56,7 +60,7 @@ def _guardar(datos):
 
 
 def _correr(*orden):
-    r = subprocess.run(orden, capture_output=True, text=True, timeout=600)
+    r = subprocess.run(orden, capture_output=True, text=True, timeout=600, env={**os.environ, **POLITICA})
     if r.returncode:
         raise RuntimeError(f"{orden[0]} falló: {(r.stderr or r.stdout).strip()[-300:]}")
     return r.stdout

@@ -113,6 +113,10 @@ Sempre conferir a configuração antes de aplicar (`nginx -t`, por exemplo) e **
   criptografada (age) e enviada (rclone), com um nome novo a cada envio e um recibo com hashes. Nada é apagado no
   destino, salvo com `EDUCHI_EXTERNO_APAGAR=1`. Se o envio falhar ou atrasar mais de 48 horas, aparece um aviso na tela
   inicial do administrador. A chave privada é criada e usada **fora da VPS** e nunca é colada nem digitada nela.
+  A chave é pós-quântica (age 1.4.0): a pública começa com `age1pq1` e tem 1959 caracteres. Chave do formato antigo é
+  recusada para cifrar; as cópias antigas continuam abrindo com a privada antiga, que precisa ser guardada.
+  Com a privada no outro computador, a impressão digital para comparar é
+  `age-keygen -y ARQUIVO-DA-CHAVE | tr -d '\n' | shasum -a 256`.
   Para abrir e conferir uma cópia, em outro computador: `python3 ferramentas/verificar_copia.py` (ver o início do arquivo).
   O recibo mostra integridade, não autenticidade.
   Para ligar: `bash deploy/ligar-copia.sh`, que pede só a chave pública. Ele não testa a restauração.

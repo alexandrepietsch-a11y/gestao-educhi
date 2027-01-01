@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Abre e verifica uma cópia da Educhi FORA do servidor. Precisa de Python 3 e do programa age.
+"""Abre e verifica uma cópia da Educhi FORA do servidor. Precisa de Python 3 e do programa age 1.4.0 ou posterior.
+
+Abre as cópias novas (chave pós-quântica) e as antigas (chave anterior), cada uma com a sua identidade.
 
 Uso:
   python3 verificar_copia.py PACOTE.age --identidade ARQUIVO-DA-CHAVE --saida PASTA-NOVA --recibo RECIBO.json
@@ -78,9 +80,10 @@ def main():
     except FileExistsError:
         parar("a pasta de saída já existe. Nada é sobrescrito.")
     compactada, base = a.saida / "copia.sqlite3.gz", a.saida / "educhi.sqlite3"
-    r = subprocess.run(["age", "-d", "-i", str(a.identidade), "-o", str(compactada), str(a.pacote)], capture_output=True)
+    r = subprocess.run(["age", "-d", "-i", str(a.identidade), "-o", str(compactada), str(a.pacote)], capture_output=True,
+                       env={**os.environ, "AGE_PQC_REQUIRED": "ALLOW_ONLY_DECRYPT"})  # abre as antigas; nunca cifra com elas
     if r.returncode:
-        parar("a chave não abriu o pacote, ou o pacote está danificado.")
+        parar("a chave não abriu o pacote, o pacote está danificado, ou o age é antigo (conferir: age --version).")
     if recibo and recibo.get("sha256_gzip") != sha256(compactada):
         parar("o conteúdo decifrado não confere com o recibo.")
     try:

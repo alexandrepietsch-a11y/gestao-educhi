@@ -99,11 +99,12 @@ class Command(BaseCommand):
             self.stdout.write(f"ATENÇÃO: esta autorização vence em {respuesta['refresh_token_expires_in'] // 86400} dias.")
 
     def destinatario(self):
-        """Valida una clave PÚBLICA (formato y suma de control) y la devuelve. Nunca repite lo recibido si falla."""
+        """Valida una clave PÚBLICA (forma y, con age, suma de control) y la devuelve. Si falla, no repite lo recibido."""
         valor = sys.stdin.readline().strip()
         if not externo.PUBLICA.fullmatch(valor):
-            raise CommandError("Não é uma chave pública age. Nada foi gravado.")
-        r = subprocess.run(["age", "-r", valor, "-o", os.devnull], input=b"", capture_output=True)
+            raise CommandError("Não é uma chave pública age pós-quântica (age1pq1...). "
+                               f"Recebidos {len(valor)} caracteres, esperados {externo.LARGO}. Nada foi gravado.")
+        r = subprocess.run(["age", "-r", valor], input=b"", capture_output=True, env={**os.environ, **externo.POLITICA})
         if r.returncode:
             raise CommandError("A chave pública está incompleta ou errada. Nada foi gravado.")
         self.stdout.write(valor)
