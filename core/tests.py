@@ -1,3 +1,4 @@
+import contextlib
 import gzip
 import io
 import json
@@ -5,6 +6,7 @@ import os
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import unittest
 import urllib.parse
@@ -13,9 +15,10 @@ from decimal import Decimal
 from pathlib import Path
 from unittest import mock
 
+from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import CommandError, call_command
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from openpyxl import Workbook
 from django.urls import reverse
 from django.utils import timezone
@@ -399,7 +402,10 @@ class PlanillaTests(Base):
         self.assertEqual(importar.importar_productos(archivo, self.milton)["nuevos"], 1)
 
 
-class RespaldoTests(Base):
+class RespaldoTests(TransactionTestCase):
+    # Sin la transacción abierta de TestCase: backup() usa otra conexión y necesita los datos ya guardados.
+    setUp = Base.setUp
+
     def test_solo_el_administrador_baja_la_copia(self):
         self.client.force_login(self.rosa)
         self.assertRedirects(self.client.get(reverse("copia")), reverse("inicio"))
@@ -407,68 +413,275 @@ class RespaldoTests(Base):
         self.assertEqual(self.client.get(reverse("copia")).status_code, 200)
         respuesta = self.client.post(reverse("copia"))
         self.assertIn("attachment", respuesta["Content-Disposition"])
-        self.assertEqual(b"".join(respuesta.streaming_content)[:2], b"\x1f\x8b")  # archivo gzip
+        datos = b"".join(respuesta.streaming_content)  # se puede leer una sola vez
+        self.assertEqual(datos[:2], b"\x1f\x8b")  # archivo gzip
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "restaurada.sqlite3"
+            base.write_bytes(gzip.decompress(datos))
+            with contextlib.closing(sqlite3.connect(base)) as con:
+                def q(sql):
+                    return con.execute(sql).fetchall()
+
+                self.assertEqual(q("PRAGMA integrity_check"), [("ok",)])
+                self.assertEqual(q("PRAGMA foreign_key_check"), [])
+                self.assertEqual(q("select username from core_usuario order by 1"), [("milton",), ("rosa",)])
+                self.assertEqual(q("select nombre from core_cliente"), [("La Estrella",)])
+                self.assertEqual(q("select nombre from core_proveedor"), [("Guaraní",)])
+                self.assertEqual(q("select nombre from core_vendedor"), [("Carlos",)])
+                self.assertEqual(q("select codigo, stock, precio, costo from core_variante"),
+                                 [("DET-5L", 12, 82500, 55000)])
 
 
-@unittest.skipUnless(shutil.which("age") and shutil.which("rclone"), "necesita age y rclone")
+SERVIDOR = Path("/opt/educhi").exists() or Path("/data/educhi.sqlite3").exists()
+
+# Sustituto de "docker" para probar ligar-copia.sh sin Docker: anota lo que recibe.
+DOCKER_FALSO = """#!/bin/sh
+echo "ARGS $*" >> "$LOG"
+case "$*" in
+  *"copia_externa estado"*) echo listo ;;
+  *"copia_externa destinatario"*) cat >> "$LOG"; echo "$PUB" ;;
+  *"manage.py respaldo"*) exit "${FALLA:-0}" ;;
+esac
+"""
+
+
+@unittest.skipUnless(shutil.which("age") and shutil.which("age-keygen") and shutil.which("rclone") and not SERVIDOR,
+                     "necesita age y rclone, fuera del servidor")
 class ExternoTests(Base):
+    """Datos y claves ficticias, creadas en una carpeta temporal y borradas al terminar."""
+
     def setUp(self):
         super().setUp()
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
-        self.clave = self.tmp / "privada.txt"
-        subprocess.run(["age-keygen", "-o", self.clave], check=True, capture_output=True)
-        publica = subprocess.run(["age-keygen", "-y", self.clave], check=True, capture_output=True, text=True).stdout.strip()
-        entorno = mock.patch.dict(os.environ, {"EDUCHI_AGE_PUBLICA": publica, "EDUCHI_RESPALDOS_DIR": str(self.tmp / "local"),
-                                               "EDUCHI_EXTERNO_DESTINO": str(self.tmp / "afuera")})
+        self.clave, self.publica = self.par("a")
+        entorno = mock.patch.dict(os.environ, {
+            "EDUCHI_AGE_PUBLICA": self.publica, "EDUCHI_RESPALDOS_DIR": str(self.tmp / "local"),
+            "EDUCHI_EXTERNO_DESTINO": str(self.tmp / "afuera")})
         entorno.start()
         self.addCleanup(entorno.stop)
+        os.environ.pop("EDUCHI_EXTERNO_APAGAR", None)
+        self.diarias, self.mensuales = self.tmp / "afuera" / "diarias", self.tmp / "afuera" / "mensuales"
 
-    def copia(self):
-        base = sqlite3.connect(self.tmp / "base.sqlite3")
-        base.execute("create table if not exists t (x)")
-        base.execute("insert into t values (7)")
-        base.commit()
-        base.close()
-        archivo = respaldo.carpeta() / "educhi-2026-12-30-0100.sqlite3.gz"
+    def par(self, nombre):
+        clave = self.tmp / f"ficticia-{nombre}.txt"
+        subprocess.run(["age-keygen", "-o", clave], check=True, capture_output=True)
+        publica = subprocess.run(["age-keygen", "-y", clave], check=True, capture_output=True, text=True).stdout.strip()
+        return clave, publica
+
+    def privada(self):
+        return self.clave.read_text().strip().splitlines()[-1]
+
+    def copia(self, hora="0100", valor=7):
+        base = self.tmp / f"base-{hora}-{valor}.sqlite3"
+        con = sqlite3.connect(base)
+        con.execute("create table if not exists core_venta (x)")
+        con.execute("insert into core_venta values (?)", [valor])
+        con.commit()
+        con.close()
+        archivo = respaldo.carpeta() / f"educhi-2026-12-30-{hora}.sqlite3.gz"
         with gzip.open(archivo, "wb") as salida:
-            salida.write((self.tmp / "base.sqlite3").read_bytes())
+            salida.write(base.read_bytes())
         return archivo
 
-    def test_cifra_envia_y_se_puede_restaurar(self):
-        vieja = self.tmp / "afuera" / "diarias" / "educhi-2020-01-01-0000.sqlite3.gz.age"
-        vieja.parent.mkdir(parents=True)
-        vieja.write_text("vieja")
-        os.utime(vieja, (0, 0))
+    def vieja(self, carpeta, nombre="educhi-2020-01-01-0000.sqlite3.gz.age"):
+        archivo = carpeta / nombre
+        archivo.parent.mkdir(parents=True, exist_ok=True)
+        archivo.write_text("vieja")
+        os.utime(archivo, (0, 0))
+        return archivo
+
+    def cifrar_a_mano(self, contenido, nombre):
+        claro, cifrado = self.tmp / f"{nombre}.claro", self.tmp / f"{nombre}.age"
+        claro.write_bytes(contenido)
+        subprocess.run(["age", "-r", self.publica, "-o", cifrado, claro], check=True, capture_output=True)
+        return cifrado
+
+    def verificar(self, pacote, clave, saida, recibo=None):
+        orden = [sys.executable, str(Path(settings.BASE_DIR) / "ferramentas" / "verificar_copia.py"), str(pacote),
+                 "--identidade", str(clave), "--saida", str(self.tmp / saida)]
+        orden += ["--recibo", str(recibo)] if recibo else ["--sem-recibo"]
+        return subprocess.run(orden, capture_output=True, text=True)
+
+    def test_cifra_envia_con_recibo_y_se_puede_restaurar(self):
         archivo = self.copia()
         externo.enviar(archivo)
-        self.assertFalse(vieja.exists())
-        self.assertEqual(len(list((self.tmp / "afuera" / "mensuales").iterdir())), 1)
-        enviada = self.tmp / "afuera" / "diarias" / f"{archivo.name}.age"
-        self.assertNotEqual(enviada.read_bytes()[:2], b"\x1f\x8b")  # no es el gzip en claro
+        (enviada,) = self.diarias.iterdir()
+        recibo = json.loads((self.tmp / "afuera" / "recibos" / f"{enviada.name}.json").read_text())
+        self.assertEqual(recibo["sha256_cifrado"], externo._huella(enviada))
+        self.assertEqual(recibo["sha256_gzip"], externo._huella(archivo))
+        self.assertEqual(recibo["destinatario"], self.publica)
+        self.assertNotEqual(enviada.read_bytes()[:2], b"\x1f\x8b")
         abierta = subprocess.run(["age", "-d", "-i", self.clave, enviada], check=True, capture_output=True).stdout
-        (self.tmp / "restaurada.sqlite3").write_bytes(gzip.decompress(abierta))
-        restaurada = sqlite3.connect(self.tmp / "restaurada.sqlite3")
-        self.assertEqual(restaurada.execute("select x from t").fetchone(), (7,))
-        restaurada.close()
+        self.assertEqual(gzip.decompress(abierta), gzip.decompress(archivo.read_bytes()))
         self.assertFalse(externo.situacion()["falla"])
+
+    def test_envio_distinto_no_cuenta_como_hecho(self):
+        original = externo._correr
+
+        def alterado(*orden):
+            return "0" * 32 + "  x\n" if orden[:2] == ("rclone", "md5sum") else original(*orden)
+
+        with mock.patch.object(externo, "_correr", side_effect=alterado), self.assertRaises(RuntimeError):
+            externo.enviar(self.copia())
+        self.assertIsNone(externo.situacion()["ultimo"])
+        self.assertTrue(externo.situacion()["falla"])
+
+    def test_por_defecto_no_borra_ni_sobrescribe(self):
+        diaria = self.vieja(self.diarias)
+        mensual = self.vieja(self.mensuales, f"educhi-{timezone.localdate():%Y-%m}.sqlite3.gz.age")
+        archivo = self.copia()
+        externo.enviar(archivo)
+        externo.enviar(archivo)
+        self.assertEqual((diaria.read_text(), mensual.read_text()), ("vieja", "vieja"))
+        self.assertEqual(len(list(self.diarias.iterdir())), 3)  # la vieja y dos nuevas, con nombres distintos
+        self.assertEqual(list(self.mensuales.iterdir()), [mensual])
+
+    def test_copia_mensual_se_crea_una_sola_vez(self):
+        externo.enviar(self.copia("0100"))
+        (primera,) = self.mensuales.iterdir()
+        huella = externo._huella(primera)
+        externo.enviar(self.copia("0200"))
+        self.assertEqual(list(self.mensuales.iterdir()), [primera])
+        self.assertEqual(externo._huella(primera), huella)
+
+    def test_retencion_solo_con_aval_explicito(self):
+        vieja, ajena = self.vieja(self.diarias), self.vieja(self.diarias, "otra-cosa.txt")
+        recibo = self.vieja(self.tmp / "afuera" / "recibos", "educhi-2020.json")
+        for valor in ("0", "si", "true", " 1"):
+            with mock.patch.dict(os.environ, {"EDUCHI_EXTERNO_APAGAR": valor}):
+                externo.enviar(self.copia())
+            self.assertTrue(vieja.exists(), valor)
+        with mock.patch.dict(os.environ, {"EDUCHI_EXTERNO_APAGAR": "1"}):
+            externo.enviar(self.copia())
+        self.assertFalse(vieja.exists())
+        self.assertTrue(ajena.exists())
+        self.assertTrue(recibo.exists())
+
+    def test_con_retencion_encendida_una_falla_no_borra(self):
+        vieja = self.vieja(self.diarias)
+        with mock.patch.dict(os.environ, {"EDUCHI_EXTERNO_APAGAR": "1"}), \
+                mock.patch.object(externo, "_subir", side_effect=RuntimeError("corte")), \
+                self.assertRaises(RuntimeError):
+            externo.enviar(self.copia())
+        self.assertTrue(vieja.exists())
 
     def test_una_falla_avisa_al_administrador_y_no_borra_nada(self):
         externo.enviar(self.copia())
         ultimo = externo.situacion()["ultimo"]
+        antes = sorted(self.diarias.iterdir())
         with mock.patch.dict(os.environ, {"EDUCHI_EXTERNO_DESTINO": "noexiste:x"}), self.assertRaises(RuntimeError):
             externo.enviar(self.copia())
         self.assertEqual((externo.situacion()["falla"], externo.situacion()["ultimo"]), (True, ultimo))
+        self.assertEqual(sorted(self.diarias.iterdir()), antes)
         self.client.force_login(self.milton)
         self.assertContains(self.client.get(reverse("inicio")), "copia de seguridad externa no se está enviando")
         self.client.force_login(self.rosa)
         self.assertNotContains(self.client.get(reverse("inicio")), "copia de seguridad externa")
+
+    def test_clave_privada_configurada_falla_sin_repetirla(self):
+        with mock.patch.dict(os.environ, {"EDUCHI_AGE_PUBLICA": self.privada()}), \
+                self.assertRaises(RuntimeError) as error:
+            externo.enviar(self.copia())
+        self.assertNotIn(self.privada(), str(error.exception))
+        self.assertNotIn(self.privada(), (self.tmp / "local" / "externo.json").read_text())
+        self.assertFalse((self.tmp / "afuera").exists())
 
     def paso(self, nombre, entrada=""):
         salida = io.StringIO()
         with mock.patch("sys.stdin", io.StringIO(entrada)):
             call_command("copia_externa", nombre, stdout=salida)
         return salida.getvalue().strip()
+
+    def test_destinatario_solo_publica_y_no_existe_probar(self):
+        self.assertEqual(self.paso("destinatario", self.publica + "\n"), self.publica)
+        final = "p" if self.publica[-1] == "q" else "q"
+        for malo in (self.privada(), self.publica[:-1], self.publica[:-1] + final, "cualquier cosa", ""):
+            with self.assertRaises(CommandError):
+                self.paso("destinatario", malo + "\n")
+        with self.assertRaises(CommandError):
+            self.paso("probar")
+
+    def test_el_servidor_no_genera_ni_descifra(self):
+        for ruta in ("deploy/ligar-copia.sh", "core/externo.py", "core/management/commands/copia_externa.py"):
+            texto = (Path(settings.BASE_DIR) / ruta).read_text()
+            for prohibido in ("age-keygen", '"-d"', "age -d"):
+                self.assertNotIn(prohibido, texto, ruta)
+
+    def test_generacion_legada_y_nueva(self):
+        legado = self.copia("0100", 1)
+        legada = self.cifrar_a_mano(legado.read_bytes(), "legada")  # formato anterior: gzip cifrado, sin recibo
+        clave_b, publica_b = self.par("b")
+        with mock.patch.dict(os.environ, {"EDUCHI_AGE_PUBLICA": publica_b}):
+            externo.enviar(self.copia("0200", 2))
+        (nueva,) = self.diarias.iterdir()
+        r = self.verificar(legada, self.clave, "v")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.verificar(nueva, clave_b, "n", self.tmp / "afuera" / "recibos" / f"{nueva.name}.json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for carpeta, valor in (("v", 1), ("n", 2)):
+            con = sqlite3.connect(self.tmp / carpeta / "educhi.sqlite3")
+            self.assertEqual(con.execute("select x from core_venta").fetchone(), (valor,))
+            con.close()
+
+    def test_verificador_rechaza_sin_sobrescribir(self):
+        externo.enviar(self.copia())
+        (pacote,) = self.diarias.iterdir()
+        recibo = self.tmp / "afuera" / "recibos" / f"{pacote.name}.json"
+        otra, _ = self.par("otra")
+        self.assertNotEqual(self.verificar(pacote, otra, "m1").returncode, 0)
+
+        alterado = self.tmp / "alterado.age"
+        alterado.write_bytes(pacote.read_bytes() + b"x")
+        self.assertNotEqual(self.verificar(alterado, self.clave, "m2", recibo).returncode, 0)
+        self.assertFalse((self.tmp / "m2").exists())
+
+        (self.tmp / "ocupada").mkdir()
+        (self.tmp / "ocupada" / "educhi.sqlite3").write_text("no tocar")
+        self.assertNotEqual(self.verificar(pacote, self.clave, "ocupada", recibo).returncode, 0)
+        self.assertEqual((self.tmp / "ocupada" / "educhi.sqlite3").read_text(), "no tocar")
+
+        for nombre, contenido in (("sin-gzip", b"texto"), ("sin-base", gzip.compress(b"texto" * 100)),
+                                  ("vacia", gzip.compress(b""))):
+            r = self.verificar(self.cifrar_a_mano(contenido, nombre), self.clave, f"m-{nombre}")
+            self.assertNotEqual(r.returncode, 0, nombre)
+            self.assertIn("FALHOU", r.stderr, nombre)
+
+    def script(self, env, entrada, *args, falla="0"):
+        """Corre ligar-copia.sh sobre una carpeta temporal, con un docker falso en el PATH."""
+        raiz = Path(tempfile.mkdtemp(dir=self.tmp))
+        (raiz / "deploy").mkdir()
+        (raiz / "bin").mkdir()
+        shutil.copy(Path(settings.BASE_DIR) / "deploy" / "ligar-copia.sh", raiz / "deploy")
+        (raiz / ".env").write_text(env)
+        (raiz / "bin" / "docker").write_text(DOCKER_FALSO)
+        (raiz / "bin" / "docker").chmod(0o755)
+        registro = raiz / "registro"
+        entorno = {"PATH": f"{raiz / 'bin'}:{os.environ['PATH']}", "LOG": str(registro), "FALLA": falla,
+                   "PUB": self.par(raiz.name)[1]}
+        r = subprocess.run(["bash", str(raiz / "deploy" / "ligar-copia.sh"), *args], input=entrada, env=entorno,
+                           capture_output=True, text=True, timeout=60)
+        return r, (raiz / ".env").read_text(), registro.read_text(), entorno["PUB"]
+
+    def test_script_rechaza_la_privada_sin_pasarla_a_nadie(self):
+        r, env, registro, _ = self.script("OTRA=1\n", self.privada() + "\n")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("RECUSADO", r.stdout)
+        self.assertEqual(env, "OTRA=1\n")
+        for texto in (r.stdout, r.stderr, registro):
+            self.assertNotIn(self.privada(), texto)
+
+    def test_script_no_cambia_sin_confirmacion_y_vuelve_atras_si_falla(self):
+        antes = f"EDUCHI_AGE_PUBLICA={self.publica}\nEDUCHI_EXTERNO_DESTINO=otro:x\n"
+        r, env, registro, _ = self.script(antes, "x\nnao\n", "--trocar-chave")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(env, antes)
+        self.assertNotIn(" up ", registro)
+        r, env, registro, nueva = self.script(antes, "x\nsim\n", "--trocar-chave", falla="1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(sorted(env.splitlines()), sorted(antes.splitlines()))
+        self.assertNotIn(nueva, env)
+        self.assertNotIn(" up ", registro)
 
     def test_autorizar_drive(self):
         with mock.patch.dict(os.environ, {"RCLONE_CONFIG": str(self.tmp / "rclone.conf")}):
@@ -490,16 +703,6 @@ class ExternoTests(Base):
             self.assertEqual(self.paso("estado"), "listo")
             leida = subprocess.run(["rclone", "config", "dump"], check=True, capture_output=True, text=True).stdout
             self.assertEqual(json.loads(json.loads(leida)["drive"]["token"])["refresh_token"], "r%")
-
-    def test_probar_restauracion(self):
-        base = sqlite3.connect(self.tmp / "base.sqlite3")
-        base.execute("create table core_usuario (x)")
-        base.close()
-        externo.enviar(self.copia())
-        self.assertIn("RESTAURAÇÃO OK", self.paso("probar", self.clave.read_text()))
-        otra = subprocess.run(["age-keygen"], check=True, capture_output=True, text=True).stdout
-        with self.assertRaisesMessage(CommandError, "não abriu"):
-            self.paso("probar", otra)
 
 
 class VehiculoTests(Base):

@@ -1,17 +1,16 @@
-"""Pasos que usa deploy/ligar-copia.sh. Los secretos entran por la entrada estándar, nunca como argumentos."""
+"""Pasos que usa deploy/ligar-copia.sh. Los secretos de Google entran por la entrada estándar.
+
+No hay ningún paso que reciba la clave privada de las copias: la restauración se comprueba fuera del servidor.
+"""
 import base64
 import configparser
-import gzip
 import hashlib
 import json
 import os
 import re
 import secrets
-import shutil
-import sqlite3
 import subprocess
 import sys
-import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,7 +19,7 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 
-from core import externo, respaldo
+from core import externo
 
 ALCANCE = "https://www.googleapis.com/auth/drive.file"  # rclone solo ve los archivos que él mismo crea
 VUELTA = "http://127.0.0.1:53682/"
@@ -42,10 +41,10 @@ def _guardar(datos):
 
 
 class Command(BaseCommand):
-    help = "Autoriza Google Drive y prueba la restauración de la copia externa."
+    help = "Autoriza Google Drive y valida la clave pública de las copias."
 
     def add_arguments(self, parser):
-        parser.add_argument("paso", choices=["estado", "cliente", "enlace", "autorizar", "probar"])
+        parser.add_argument("paso", choices=["estado", "cliente", "enlace", "autorizar", "destinatario"])
 
     def handle(self, *args, **options):
         getattr(self, options["paso"])()
@@ -99,31 +98,12 @@ class Command(BaseCommand):
         if respuesta.get("refresh_token_expires_in"):
             self.stdout.write(f"ATENÇÃO: esta autorização vence em {respuesta['refresh_token_expires_in'] // 86400} dias.")
 
-    def probar(self):
-        """Baja la última copia de afuera, la abre con la clave privada y la compara con la local."""
-        clave = sys.stdin.read()
-        base = os.environ["EDUCHI_EXTERNO_DESTINO"].rstrip("/") + "/diarias"
-        nombres = sorted(n for n in externo._correr("rclone", "lsf", base).split() if n.endswith(".age"))
-        if not nombres:
-            raise CommandError("Não há cópia no destino externo.")
-        with tempfile.TemporaryDirectory() as tmp:
-            cifrada, abierta, cruda = (Path(tmp) / n for n in ("c.age", "c.gz", "c.sqlite3"))
-            externo._correr("rclone", "copyto", f"{base}/{nombres[-1]}", str(cifrada))
-            r = subprocess.run(["age", "-d", "-i", "-", "-o", str(abierta), str(cifrada)], input=clave, capture_output=True, text=True)
-            if r.returncode:
-                raise CommandError("A chave não abriu a cópia.")
-            local = respaldo.carpeta() / nombres[-1].removesuffix(".age")
-            if local.exists() and local.read_bytes() != abierta.read_bytes():
-                raise CommandError("A cópia baixada é diferente da que está na VPS.")
-            with gzip.open(abierta, "rb") as entrada, open(cruda, "wb") as salida:
-                shutil.copyfileobj(entrada, salida)
-            base_abierta = sqlite3.connect(cruda)
-            try:
-                estado = base_abierta.execute("PRAGMA integrity_check").fetchone()[0]
-                tablas = base_abierta.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0]
-                usuarios = base_abierta.execute("SELECT count(*) FROM core_usuario").fetchone()[0]
-            finally:
-                base_abierta.close()
-        if estado != "ok":
-            raise CommandError(f"O banco restaurado não passou na verificação: {estado}")
-        self.stdout.write(f"RESTAURAÇÃO OK: {nombres[-1]}, íntegra, {tablas} tabelas, {usuarios} usuário(s).")
+    def destinatario(self):
+        """Valida una clave PÚBLICA (formato y suma de control) y la devuelve. Nunca repite lo recibido si falla."""
+        valor = sys.stdin.readline().strip()
+        if not externo.PUBLICA.fullmatch(valor):
+            raise CommandError("Não é uma chave pública age. Nada foi gravado.")
+        r = subprocess.run(["age", "-r", valor, "-o", os.devnull], input=b"", capture_output=True)
+        if r.returncode:
+            raise CommandError("A chave pública está incompleta ou errada. Nada foi gravado.")
+        self.stdout.write(valor)

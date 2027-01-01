@@ -4,6 +4,17 @@ A VPS já hospeda o site e as automações do consultório. Por isso a instalaç
 primeiro só olhar, depois guardar uma cópia, e só então instalar, sempre de um jeito que dá para desfazer.
 Cada etapa que altera a VPS só começa depois da aprovação do Dr Alexandre.
 
+> **Depois que o túnel está ligado**, todo comando que sobe ou recria o sistema precisa incluir o arquivo dele.
+> Sem isso, o contêiner perde a rede do túnel e o sistema sai do ar na internet. Definir a cada terminal aberto:
+>
+> ```bash
+> cd /opt/educhi
+> M="docker compose -f docker-compose.yml -f docker-compose.tunel.yml"
+> [ -f /opt/educhi-privado/marca.yml ] && M="$M -f /opt/educhi-privado/marca.yml"
+> ```
+>
+> Nunca usar `--remove-orphans`. Os comandos da etapa 3 valem só para a primeira instalação, antes do túnel.
+
 ## O que a instalação faz e o que não faz
 
 Faz:
@@ -52,7 +63,7 @@ O sistema precisa de um endereço com HTTPS. Opções, da mais simples para a ma
 No painel de DNS do domínio escolhido: criar um registro **A** do subdomínio apontando para o IP da VPS.
 Isso não afeta os outros endereços do domínio.
 
-Trocar de endereço depois é simples: mudar `EDUCHI_HOSTS` no `.env`, rodar `docker compose up -d`
+Trocar de endereço depois é simples: mudar `EDUCHI_HOSTS` no `.env`, rodar `$M up -d --no-build`
 e trocar o nome no bloco do proxy. Os dados não mudam. Durante a troca os dois endereços podem valer juntos.
 
 ## Etapa 3. Instalar o sistema
@@ -99,10 +110,12 @@ Sempre conferir a configuração antes de aplicar (`nginx -t`, por exemplo) e **
 - **Fora da VPS, manual:** o administrador entra em "Copia de seguridad" na tela inicial e baixa uma cópia
   para o computador, pendrive ou Google Drive. Sugestão: uma vez por semana.
 - **Fora da VPS, automática:** com `EDUCHI_AGE_PUBLICA` e `EDUCHI_EXTERNO_DESTINO` no `.env`, cada cópia diária é
-  criptografada (age) e enviada (rclone), com 30 diárias e 12 mensais. Se o envio falhar ou atrasar mais de 48 horas,
-  aparece um aviso na tela inicial do administrador. A chave privada fica só com o responsável: sem ela, ninguém abre as cópias.
-  Para abrir uma: `age -d -i chave-privada.txt -o copia.sqlite3.gz ARQUIVO.sqlite3.gz.age`.
-  Para ligar (ou trocar a conta do Drive): `bash deploy/ligar-copia.sh`, que também testa a restauração a partir do Drive.
+  criptografada (age) e enviada (rclone), com um nome novo a cada envio e um recibo com hashes. Nada é apagado no
+  destino, salvo com `EDUCHI_EXTERNO_APAGAR=1`. Se o envio falhar ou atrasar mais de 48 horas, aparece um aviso na tela
+  inicial do administrador. A chave privada é criada e usada **fora da VPS** e nunca é colada nem digitada nela.
+  Para abrir e conferir uma cópia, em outro computador: `python3 ferramentas/verificar_copia.py` (ver o início do arquivo).
+  O recibo mostra integridade, não autenticidade.
+  Para ligar: `bash deploy/ligar-copia.sh`, que pede só a chave pública. Ele não testa a restauração.
   A autorização usa um cliente OAuth do Google em modo Pessoal, com acesso só aos arquivos criados pelo próprio sistema.
 - Os snapshots da Hostinger também cobrem o Educhi, junto com o resto da VPS.
 
@@ -115,15 +128,17 @@ docker compose run --rm --no-deps educhi sh -c 'ls /data/respaldos'      # escol
 docker compose run --rm --no-deps educhi sh -c \
   'cp /data/educhi.sqlite3 /data/antes-de-restaurar.sqlite3 && rm -f /data/educhi.sqlite3-wal /data/educhi.sqlite3-shm \
    && gunzip -c /data/respaldos/NOME-DA-COPIA.sqlite3.gz > /data/educhi.sqlite3'
-docker compose up -d
+$M up -d --no-build     # M: ver o aviso no início
 ```
 
 ## Atualizar o sistema depois
 
 ```bash
 cd /opt/educhi
-git pull
-docker compose up -d --build
+docker tag "$(docker inspect educhi-educhi-1 --format '{{.Image}}')" educhi:anterior   # para poder voltar
+git pull --ff-only
+$M build educhi                                   # M: ver o aviso no início
+$M up -d --no-build --no-deps educhi respaldo
 ```
 
 Os dados ficam no volume e não são afetados. O sistema fica fora do ar por alguns segundos.
